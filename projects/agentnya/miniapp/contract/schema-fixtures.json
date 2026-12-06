@@ -1,0 +1,158 @@
+[
+  {
+    "data": {
+      "application_status": "applied",
+      "applied_version": 1,
+      "custom_style": "",
+      "detail": "auto",
+      "style": "friendly",
+      "version": 1
+    },
+    "id": "F01",
+    "schema": "Preferences",
+    "valid": true
+  },
+  {
+    "data": {
+      "detail": "brief",
+      "expected_version": 1,
+      "style": "business"
+    },
+    "id": "F02",
+    "schema": "PreferencesPatch",
+    "valid": true
+  },
+  {
+    "data": {
+      "expected_version": 2,
+      "reset_style": true
+    },
+    "id": "F03",
+    "schema": "PreferencesPatch",
+    "valid": true
+  },
+  {
+    "data": {
+      "expected_version": 2,
+      "reset_style": true,
+      "style": "expert"
+    },
+    "id": "F04",
+    "schema": "PreferencesPatch",
+    "valid": false
+  },
+  {
+    "data": {
+      "agent_slug": "someone-else",
+      "expected_version": 2,
+      "style": "expert"
+    },
+    "id": "F05",
+    "schema": "PreferencesPatch",
+    "valid": false
+  },
+  {
+    "data": {
+      "expected_version": 2
+    },
+    "id": "F06",
+    "schema": "PreferencesPatch",
+    "valid": false
+  },
+  {
+    "data": {
+      "action_id": "style_test",
+      "expected_preferences_version": 2
+    },
+    "id": "F07",
+    "schema": "PreviewRequest",
+    "valid": true
+  },
+  {
+    "data": {
+      "action_id": "arbitrary_shell",
+      "expected_preferences_version": 2
+    },
+    "id": "F08",
+    "schema": "PreviewRequest",
+    "valid": false
+  },
+  {
+    "data": {
+      "confirmed": true,
+      "plan_id": "synthetic_plan_0001"
+    },
+    "id": "F09",
+    "schema": "ExecuteRequest",
+    "valid": true
+  },
+  {
+    "data": {
+      "confirmed": false,
+      "plan_id": "synthetic_plan_0001"
+    },
+    "id": "F10",
+    "schema": "ExecuteRequest",
+    "valid": false
+  },
+  {
+    "data": {
+      "chat_id": 123,
+      "confirmed": true,
+      "plan_id": "synthetic_plan_0001"
+    },
+    "id": "F11",
+    "schema": "ExecuteRequest",
+    "valid": false
+  },
+  {
+    "data": {
+      "budget_status": "settled",
+      "delivery_status": "unknown",
+      "error_code": "DELIVERY_UNKNOWN",
+      "execution_status": "succeeded",
+      "operation_id": "synthetic_op_000001",
+      "updated_at": "2026-12-06T00:00:00Z"
+    },
+    "id": "F12",
+    "schema": "Operation",
+    "valid": true
+  },
+  {
+    "data": {
+      "bot_hint": "test-agent",
+      "init_data": "synthetic_not_signed"
+    },
+    "id": "F13",
+    "schema": "SessionRequest",
+    "valid": true
+  },
+  {
+    "data": {
+      "bot_hint": "test-agent",
+      "init_data": "synthetic_not_signed",
+      "user_id": 123
+    },
+    "id": "F14",
+    "schema": "SessionRequest",
+    "valid": false
+  },
+  {
+    "data": {
+      "expected_version": 2,
+      "style": "concise"
+    },
+    "id": "F15",
+    "schema": "PreferencesPatch",
+    "valid": false
+  },
+  {
+    "data": {
+      "custom_style": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "expected_version": 2
+    },
+    "id": "F16",
+    "schema": "PreferencesPatch",
+    "valid": false
+  }
+]
