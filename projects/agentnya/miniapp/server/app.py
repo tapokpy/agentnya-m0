@@ -197,15 +197,19 @@ class MiniApp:
         raw_path = environ.get("PATH_INFO") or "/"
         try:
             if method not in ("GET", "HEAD", "POST", "PATCH", "DELETE"):
-                raise HttpError("INVALID_INPUT", "Метод не поддерживается", 405)
+                # 405 нет в контракте v0.1: отвечаем кодом из enum, а не выдуманным.
+                raise HttpError("NOT_FOUND", "Маршрут не найден", 404)
             path = unquote(raw_path)
-            if path.startswith("/health"):
-                status, payload = 200, {"status": "ok", "service": "agentnya-miniapp",
-                                        "mode": "demo" if self.service.demo else "live"}
-                return self._json(start_response, status, payload, request_id, method)
+            if path == "/health":
+                if method not in ("GET", "HEAD"):
+                    raise HttpError("NOT_FOUND", "Маршрут не найден", 404)
+                payload = {"service": "agentnya-miniapp", **self.service.readiness()}
+                return self._json(start_response, 200, payload, request_id, method)
+            if path.startswith("/health/"):
+                raise HttpError("NOT_FOUND", "Маршрут не найден", 404)
             if path in STATIC_FILES:
                 if method not in ("GET", "HEAD"):
-                    raise HttpError("INVALID_INPUT", "Метод не поддерживается", 405)
+                    raise HttpError("NOT_FOUND", "Маршрут не найден", 404)
                 return self._static(start_response, path, request_id, method)
             payload, status = self._api(environ, method, path, request_id)
             return self._json(start_response, status, payload, request_id, method)
@@ -250,7 +254,7 @@ class MiniApp:
         is_operation = route.startswith("/actions/") and len(route) > len("/actions/")
         if route in allowed:
             if method not in allowed[route]:
-                raise HttpError("METHOD_NOT_ALLOWED", "Метод не поддерживается", 405)
+                raise HttpError("NOT_FOUND", "Маршрут не найден", 404)
         elif not is_operation:
             raise HttpError("NOT_FOUND", "Страница не найдена", 404)
         ctx = service.context(self._bearer(environ))
@@ -368,8 +372,10 @@ def build_service(registry: core.Registry, store: core.Store, *, demo: bool,
                   executor: core.Executor | None = None,
                   delivery: core.Delivery | None = None,
                   hooks: dict[str, Callable[[str], None]] | None = None,
-                  workers: int = 2, rate_limit: int = 120,
-                  clock: Callable[[], float] = time.time) -> core.Service:
+                  workers: int = 1, rate_limit: int = 120,
+                  clock: Callable[[], float] = time.time, model: str = "",
+                  queue_max: int = core.QUEUE_MAX,
+                  stop_timeout: float = 10.0) -> core.Service:
     if demo:
         budget = budget or core.DemoBudget(store, registry, clock)
         executor = executor or core.DemoExecutor()
@@ -378,7 +384,8 @@ def build_service(registry: core.Registry, store: core.Store, *, demo: bool,
         # Fail-closed: в рабочем режиме заглушки не подставляются.
         raise SystemExit("Сервис: рабочий режим требует настроенных исполнителя, бюджета и доставки")
     return core.Service(registry, store, budget=budget, executor=executor, delivery=delivery,
-                        demo=demo, workers=workers, rate_limit=rate_limit, hooks=hooks, clock=clock)
+                        demo=demo, workers=workers, rate_limit=rate_limit, hooks=hooks, clock=clock,
+                        model=model, queue_max=queue_max, stop_timeout=stop_timeout)
 
 
 def make_app(service: core.Service, rate_limit: int = 120) -> MiniApp:
@@ -409,24 +416,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", required=True, help="файл SQLite (не :memory:)")
     parser.add_argument("--demo", action="store_true", help="демо-режим: заглушки вместо агента и Telegram")
     parser.add_argument("--executor-url", help="адрес исполнителя агента (рабочий режим)")
-    parser.add_argument("--executor-token-env", default="AGENTNYA_EXECUTOR_TOKEN")
-    parser.add_argument("--budget-url", help="адрес шлюза учёта бюджета (рабочий режим)")
-    parser.add_argument("--budget-token-env", default="AGENTNYA_BUDGET_TOKEN")
+    parser.add_argument("--executor-token-env", default="API_SERVER_KEY",
+                        help="имя переменной с ключом API-сервера Hermes")
+    parser.add_argument("--executor-timeout", type=float, default=180.0)
+    parser.add_argument("--budget-url", help="адрес панели Олимпа / SIDECAR_URL (рабочий режим)")
+    parser.add_argument("--budget-token-env", default="SIDECAR_TOKEN")
+    parser.add_argument("--model", default="", help="модель агента: уходит и в прогон, и в расход")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8123)
-    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--workers", type=int, default=1, help="один активный работник на процесс")
+    parser.add_argument("--queue-max", type=int, default=200)
+    parser.add_argument("--stop-timeout", type=float, default=10.0)
     parser.add_argument("--rate-limit", type=int, default=120)
     args = parser.parse_args(argv)
 
-    registry = core.Registry.load(args.registry)
+    registry = core.Registry.load(args.registry, watch=True)
     store = core.Store(args.db)
     service = build_service(
         registry, store, demo=args.demo,
-        budget=None if args.demo else core.HttpBudget(args.budget_url, args.budget_token_env)
+        budget=None if args.demo else core.SidecarBudget(args.budget_url, args.budget_token_env)
         if args.budget_url else None,
-        executor=None if args.demo else core.HttpExecutor(args.executor_url, args.executor_token_env)
+        executor=None if args.demo else core.HermesExecutor(
+            args.executor_url, args.executor_token_env, model=args.model,
+            timeout=args.executor_timeout)
         if args.executor_url else None,
-        delivery=None if args.demo else core.TelegramDelivery(registry),
+        # Доставку делает канал самого агента: Mini App не собирает токены ботов.
+        delivery=None if args.demo else core.AgentChannelDelivery(),
         workers=args.workers, rate_limit=args.rate_limit,
     )
     try:

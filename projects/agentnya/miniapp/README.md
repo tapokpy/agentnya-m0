@@ -105,15 +105,21 @@ python3 server/app.py --registry ./server/registry.example.json --db ./app.sqlit
 Клиент: `http://127.0.0.1:8123/miniapp/?bot=agentnya_main` — внутри Telegram, где клиент
 передаёт подписанный `initData`. `?bot=` должен совпадать с ключом бота в реестре.
 
-Рабочий режим: вместо `--demo` указать `--executor-url` и `--budget-url`
-(токены — `AGENTNYA_EXECUTOR_TOKEN`, `AGENTNYA_BUDGET_TOKEN`). Без них сервис не поднимется:
-подмены на заглушки «по умолчанию» нет.
+Рабочий режим: вместо `--demo` указать `--executor-url` (API-сервер Hermes) и `--budget-url`
+(панель Олимпа). Ключи берутся из окружения по именам `--executor-token-env` (по умолчанию
+`API_SERVER_KEY`) и `--budget-token-env` (по умолчанию `SIDECAR_TOKEN`) — в файлы репозитория
+и в чат они не попадают. Без адресов сервис не поднимется: подмены на заглушки нет.
+
+`GET /health` отдаёт `status`, `mode`, `ready` и `checks` по зависимостям: `demo` — это
+`mode=demo`, а `ready=false` при живом процессе означает, что платный запуск закрыт.
+Фактическая схема подключения и откат — `docs/CONNECTION-TYPHON.md`.
 
 ## Испытания
 
 ```bash
 python3 tests/test_m1.py             # всё, обновляет отчёт и протокол
 python3 tests/test_m1.py B07 R02     # выборочно по подстроке
+python3 tests/test_r07_r10.py        # R07–R10: порядок, права, адаптеры, контракт
 ```
 
 Тесты поднимают настоящий HTTP-сервер на свободном порту и ходят в него по сети; каждый ответ

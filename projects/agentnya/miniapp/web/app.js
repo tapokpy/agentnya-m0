@@ -54,6 +54,10 @@
     not_started: 'не начиналась', pending: 'в очереди', sent: 'доставлено',
     failed: 'не доставлено', unknown: 'результат неизвестен — проверьте чат',
   };
+  const BUDGET_TEXT = {
+    not_reserved: 'не расходовался', reserved: 'зарезервирован', settled: 'учтён',
+    released: 'бронь снята', unknown: 'неизвестно',
+  };
 
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => {
@@ -186,10 +190,19 @@
     // /health живёт вне API-префикса: это служебная проба, а не ресурс кабинета.
     const health = await fetch('/health', { cache: 'no-store' })
       .then((r) => r.json()).catch(() => null);
-    state.demo = !!(health && health.mode === 'demo');
+    state.health = health || null;
+    state.demo = !health || health.mode === 'demo';
     $('demo-note').hidden = !state.demo;
+    if (health && health.mode === 'live' && health.ready !== true) {
+      const failed = Object.entries(health.checks || {})
+        .filter(([, ok]) => !ok).map(([name]) => name).join(', ');
+      $('demo-note').hidden = false;
+      $('demo-note').textContent = `Ограниченный режим: не готовы ${failed || 'зависимости'}. `
+        + 'Платный запуск недоступен.';
+    }
 
     const initData = tg && tg.initData ? tg.initData : '';
+
     if (!initData) {
       showError('Откройте приложение из Telegram — вход проверяется по данным бота.');
       return;
@@ -233,6 +246,32 @@
     $('screen-loading').hidden = true;
     $('screen-error').hidden = true;
     $('screen-app').hidden = false;
+    await restoreOperation();
+  }
+
+  // --- восстановление операции (R10) --------------------------------------
+
+  const OP_KEY = 'agentnya.operation';
+
+  function rememberOperation(operationId) {
+    try {
+      if (operationId) localStorage.setItem(OP_KEY, operationId);
+      else localStorage.removeItem(OP_KEY);
+    } catch (err) { /* приватный режим — просто не запоминаем */ }
+  }
+
+  async function restoreOperation() {
+    let operationId = null;
+    try { operationId = localStorage.getItem(OP_KEY); } catch (err) { operationId = null; }
+    if (!operationId) return;
+    const res = await call('GET', '/actions/' + encodeURIComponent(operationId));
+    if (!res.ok) { rememberOperation(null); return; }
+    // Уже подтверждённую операцию не запускаем заново — только показываем.
+    state.opId = operationId;
+    $('card-operation').hidden = false;
+    renderOperation(res.data);
+    if (isTerminal(res.data)) return;
+    startPolling();
   }
 
   // --- действия -----------------------------------------------------------
@@ -337,6 +376,7 @@
     }
     closeSheet();
     state.opId = res.data.operation_id;
+    rememberOperation(state.opId);
     $('card-operation').hidden = false;
     renderOperation(res.data);
     startPolling();
@@ -349,6 +389,11 @@
     let delivery = DELIVERY_TEXT[op.delivery_status] || op.delivery_status;
     if (op.delivery_status === 'not_started' && state.demo) delivery = 'не отправлялось (демо)';
     line += ` · доставка: ${delivery}`;
+    const budget = BUDGET_TEXT[op.budget_status] || op.budget_status;
+    line += ` · бюджет: ${budget}`;
+    if (op.budget_status === 'unknown') {
+      line += ' — расход не подтверждён, нужна сверка';
+    }
     if (op.error_code === 'EXECUTION_UNKNOWN') {
       line = 'Выполнение: исход неизвестен — автоматически повторять нельзя';
     } else if (op.error_code) {
@@ -369,6 +414,11 @@
       steps.appendChild(el('li', '', state.demo
         ? 'Демо: сообщение не отправлялось' : 'Доставка не начиналась'));
     }
+    if (op.budget_status === 'not_reserved') steps.appendChild(el('li', '', 'Бюджет не расходовался'));
+    if (op.budget_status === 'settled') steps.appendChild(el('li', '', 'Расход учтён'));
+    if (op.budget_status === 'unknown') {
+      steps.appendChild(el('li', '', 'Бюджет: результат неизвестен, будет сверен'));
+    }
   }
 
   function isTerminal(op) {
@@ -388,6 +438,7 @@
         renderOperation(res.data);
         if (isTerminal(res.data)) {
           state.polling = false;
+          rememberOperation(null);
           await refreshPrefs();
           return;
         }

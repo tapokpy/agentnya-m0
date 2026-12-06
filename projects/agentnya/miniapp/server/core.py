@@ -211,6 +211,7 @@ class Tenant:
     budget_tokens: int
     actions: tuple[str, ...]
     estimate_tokens: int
+    estimate_model: str = ""
 
 
 @dataclass(frozen=True)
@@ -260,15 +261,19 @@ class Registry:
       users:   {bot_hint: {telegram_id: {tenant, agent?, chat_id, status?}}}
     """
 
-    def __init__(self, raw: dict):
+    def __init__(self, raw: dict, provider: Callable[[], dict] | None = None,
+                 refresh_interval: float = 1.0):
         self._lock = threading.RLock()
         self.tenants: dict[str, Tenant] = {}
         self.bots: dict[str, Bot] = {}
         self.users: dict[tuple[str, str], Registration] = {}
+        self._provider = provider
+        self._refresh_interval = refresh_interval
+        self._refreshed_at = 0.0
         self._load(raw)
 
     @classmethod
-    def load(cls, path: str | None) -> "Registry":
+    def load(cls, path: str | None, watch: bool = False) -> "Registry":
         if not path:
             raise SystemExit("registry: путь к реестру обязателен (--registry)")
         try:
@@ -276,7 +281,12 @@ class Registry:
                 raw = json.load(fh)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"registry: не читается {path}: {exc}")
-        return cls(raw)
+
+        def reread() -> dict:
+            with open(path, "r", encoding="utf-8") as fh:
+                return json.load(fh)
+
+        return cls(raw, provider=reread if watch else None)
 
     @classmethod
     def from_dict(cls, raw: dict) -> "Registry":
@@ -285,6 +295,10 @@ class Registry:
     def _load(self, raw: dict) -> None:
         if not isinstance(raw, dict):
             raise SystemExit("registry: ожидается объект")
+        tenants: dict[str, Tenant] = {}
+        bots: dict[str, Bot] = {}
+        users: dict[tuple[str, str], Registration] = {}
+        self.tenants, self.bots, self.users = tenants, bots, users
         for tid, t in (raw.get("tenants") or {}).items():
             if not isinstance(t, dict):
                 raise SystemExit(f"registry: tenants.{tid} должен быть объектом")
@@ -292,8 +306,9 @@ class Registry:
                 id=tid,
                 agent_name=_req_str(t, "agent_name", f"tenants.{tid}"),
                 budget_tokens=int(t.get("budget_tokens", 0)),
-                actions=tuple(t.get("actions") or ["style_test"]),
+                actions=tuple(t["actions"]) if isinstance(t.get("actions"), list) else (),
                 estimate_tokens=int(t.get("estimate_tokens", 1200)),
+                estimate_model=str(t.get("estimate_model") or ""),
             )
         for name, b in (raw.get("bots") or {}).items():
             if not isinstance(b, dict):
@@ -334,6 +349,39 @@ class Registry:
     def registration(self, bot: str, telegram_id: str) -> Registration | None:
         with self._lock:
             return self.users.get((bot, str(telegram_id)))
+
+    # --- живой источник состояния ------------------------------------------
+
+    def set_provider(self, provider: Callable[[], dict] | None) -> None:
+        """Доверенный источник актуального реестра (файл панели, API).
+
+        Без провайдера состояние берётся только из файла, прочитанного при старте:
+        это ограничение M1, а не доказательство актуальности прав.
+        """
+        self._provider = provider
+
+    def apply(self, raw: dict) -> None:
+        """Подменить состояние реестра (доверенный источник уже прочитан вызывающим)."""
+        self._load(raw)
+        with self._lock:
+            self._refreshed_at = 0.0
+
+    def refresh(self, now: float | None = None, force: bool = False) -> None:
+        """Перечитать реестр у провайдера, не чаще `refresh_interval` секунд."""
+        provider = self._provider
+        if provider is None:
+            return
+        now = time.time() if now is None else now
+        with self._lock:
+            if not force and now - self._refreshed_at < self._refresh_interval:
+                return
+            try:
+                raw = provider()
+            except Exception:  # noqa: BLE001 — источник недоступен: живём на последнем снимке
+                return
+            if isinstance(raw, dict):
+                self._load(raw)
+                self._refreshed_at = now
 
 
 # --- проверка initData ------------------------------------------------------
@@ -434,15 +482,23 @@ CREATE TABLE IF NOT EXISTS operations(
   bot TEXT NOT NULL, chat_id INTEGER NOT NULL, plan_id TEXT NOT NULL UNIQUE, turn_id TEXT NOT NULL UNIQUE,
   execution_status TEXT NOT NULL, delivery_status TEXT NOT NULL, budget_status TEXT NOT NULL,
   error_code TEXT, reply_text TEXT, tokens_used INTEGER, reserved_tokens INTEGER NOT NULL,
-  demo INTEGER NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL);
+  demo INTEGER NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL,
+  usage_json TEXT, model TEXT);
 CREATE TABLE IF NOT EXISTS jobs(
   id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL UNIQUE, state TEXT NOT NULL,
-  attempts INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL, started_at REAL, finished_at REAL);
+  attempts INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL, started_at REAL, finished_at REAL,
+  stage TEXT NOT NULL DEFAULT 'reserve', lease_owner TEXT, lease_until REAL,
+  next_attempt_at REAL, note TEXT);
 CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, id);
 CREATE TABLE IF NOT EXISTS ledger(
   id INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL, operation_id TEXT NOT NULL,
   kind TEXT NOT NULL, amount INTEGER NOT NULL, created_at REAL NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS ledger_once ON ledger(operation_id, kind);
+-- Неопределённые исходы внешних вызовов: резерв, отчёт о расходе, доставка.
+CREATE TABLE IF NOT EXISTS reconcile(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL, kind TEXT NOT NULL,
+  detail TEXT NOT NULL, created_at REAL NOT NULL, resolved_at REAL);
+CREATE INDEX IF NOT EXISTS reconcile_open ON reconcile(resolved_at, id);
 """
 
 
@@ -472,7 +528,12 @@ class Store:
 
     @contextmanager
     def tx(self):
-        """BEGIN IMMEDIATE: проверки и записи видны целиком или никак."""
+        """BEGIN IMMEDIATE: проверки и записи видны целиком или никак.
+
+        Сбой COMMIT — самая опасная точка: соединение могло остаться в транзакции.
+        Поэтому откат делается и на ошибке фиксации, а «битое» соединение
+        переоткрывается, иначе следующий BEGIN упадёт навсегда.
+        """
         with self._lock:
             if self._closed:
                 raise ServiceUnavailable("Хранилище закрыто")
@@ -480,10 +541,39 @@ class Store:
             try:
                 yield self._conn
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                self._rollback()
                 raise
-            else:
+            try:
                 self._conn.execute("COMMIT")
+            except BaseException:
+                self._rollback()
+                self._reopen_if_broken()
+                raise
+
+    def _rollback(self) -> None:
+        try:
+            self._conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+
+    def _reopen_if_broken(self) -> None:
+        try:
+            self._conn.execute("SELECT 1")
+            if self._conn.in_transaction:
+                self._conn.execute("ROLLBACK")
+            return
+        except sqlite3.Error:
+            pass
+        try:
+            self._conn.close()
+        except sqlite3.Error:
+            pass
+        self._conn = sqlite3.connect(self.path, timeout=30, isolation_level=None,
+                                     check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=FULL")
+        self._conn.execute("PRAGMA busy_timeout=30000")
 
     def all(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
         with self._lock:
@@ -578,19 +668,51 @@ class PrefsService:
 
 # --- бюджет -----------------------------------------------------------------
 
+class BudgetUnknown(Exception):
+    """Исход внешнего вызова неизвестен: расход или бронь могли состояться."""
+
+
+@dataclass(frozen=True)
+class ReserveRequest:
+    ctx: Ctx
+    operation_id: str
+    turn_id: str
+    est_tokens: int
+    model: str
+
+
+@dataclass(frozen=True)
+class TurnReport:
+    ctx: Ctx
+    operation_id: str
+    turn_id: str
+    model: str
+    cache_hit_tokens: int
+    cache_miss_tokens: int
+    completion_tokens: int
+    user_chars: int
+    answer_chars: int
+    error_code: str = ""
+
+
 class BudgetGateway:
-    """Учёт бюджета. Реальный шлюз обязан быть fail-closed."""
+    """Учёт бюджета. Реальный шлюз обязан быть fail-closed и не выдумывать маршруты."""
 
     name = "abstract"
+    configured = True
+    release_supported = True
 
-    def reserve(self, ctx: Ctx, operation_id: str, turn_id: str, estimate: int) -> int:
+    def reserve(self, req: ReserveRequest) -> int:
         raise NotImplementedError
 
-    def settle(self, ctx: Ctx, operation_id: str, turn_id: str, tokens: int) -> None:
+    def settle(self, req: TurnReport) -> None:
         raise NotImplementedError
 
     def release(self, ctx: Ctx, operation_id: str, turn_id: str) -> None:
         raise NotImplementedError
+
+    def precheck(self, ctx: Ctx, est_tokens: int) -> None:
+        """Только чтение: явный отказ до создания операции. Резерв здесь не берётся."""
 
 
 class DemoBudget(BudgetGateway):
@@ -614,25 +736,37 @@ class DemoBudget(BudgetGateway):
         spent = sum(r["amount"] for r in rows if r["kind"] == "settle")
         return int(reserved), int(spent)
 
-    def reserve(self, ctx: Ctx, operation_id: str, turn_id: str, estimate: int) -> int:
+    def precheck(self, ctx: Ctx, est_tokens: int) -> None:
         tenant = self.registry.tenant(ctx.tenant)
         if tenant is None:
             raise BudgetUnavailable("Тенант не найден в реестре")
         with self.store.tx() as conn:
             reserved, spent = self._usage(conn, ctx.tenant)
-            if reserved + spent + estimate > tenant.budget_tokens:
+        if reserved + spent + est_tokens > tenant.budget_tokens:
+            raise BudgetExhausted()
+
+    def reserve(self, req: ReserveRequest) -> int:
+        tenant = self.registry.tenant(req.ctx.tenant)
+        if tenant is None:
+            raise BudgetUnavailable("Тенант не найден в реестре")
+        with self.store.tx() as conn:
+            reserved, spent = self._usage(conn, req.ctx.tenant)
+            if reserved + spent + req.est_tokens > tenant.budget_tokens:
                 raise BudgetExhausted()
             conn.execute(
                 "INSERT INTO ledger(tenant,operation_id,kind,amount,created_at) VALUES(?,?,?,?,?)",
-                (ctx.tenant, operation_id, "reserve", estimate, self.clock()),
+                (req.ctx.tenant, req.operation_id, "reserve", req.est_tokens, self.clock()),
             )
-        return estimate
+        return req.est_tokens
 
-    def settle(self, ctx: Ctx, operation_id: str, turn_id: str, tokens: int) -> None:
+    def settle(self, req: TurnReport) -> None:
         with self.store.tx() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO ledger(tenant,operation_id,kind,amount,created_at) "
-                "VALUES(?,?,?,?,?)", (ctx.tenant, operation_id, "settle", int(tokens), self.clock()),
+                "VALUES(?,?,?,?,?)",
+                (req.ctx.tenant, req.operation_id, "settle",
+                 int(req.completion_tokens + req.cache_hit_tokens + req.cache_miss_tokens),
+                 self.clock()),
             )
 
     def release(self, ctx: Ctx, operation_id: str, turn_id: str) -> None:
@@ -647,60 +781,105 @@ class DemoBudget(BudgetGateway):
             return self._usage(conn, tenant)
 
 
-class HttpBudget(BudgetGateway):
-    """Шлюз учёта Олимпа: адреса и токен задаются конфигурацией, без догадок.
+class SidecarBudget(BudgetGateway):
+    """Бюджет и статистика панели Олимпа — существующий контракт, без новых маршрутов.
 
-    Ожидаемые маршруты (сверяются с контрактом панели перед включением):
-      POST {base}/reserve {turn_id, tenant, agent, estimate, operation_id} -> {reserved}
-      POST {base}/settle  {turn_id, tokens, operation_id}                 -> {}
-      POST {base}/release {turn_id, operation_id}                         -> {}
-    Любой не-2xx, таймаут или неверный JSON — fail-closed.
+    Взято из `projects/agentnya/panel/agent_client.py` (ревизия ab6ecfb):
+      заголовок `X-Agent-Token`, база — `SIDECAR_URL` (по умолчанию 127.0.0.1:8791)
+        POST /budget/reserve {turn_id, model, est_usd, est_input_tokens, est_output_tokens} -> ok
+        POST /usage          {cache_hit_tokens, cache_miss_tokens, completion_tokens, model, turn_id}
+        POST /messages       {channel, user_chars, answer_chars, model, error_code, turn_id}
+        GET  /agents/me, GET /budget — только чтение
+    Отдельного `/release` в панели нет: бронь закрывается отчётом о расходе, поэтому
+    Mini App не изобретает release и не пишет `released` без подтверждения шлюза.
     """
 
-    name = "gateway"
+    name = "olimp-sidecar"
+    release_supported = False
 
-    def __init__(self, base_url: str, token_env: str, timeout: float = 10.0):
-        if not base_url or not token_env:
-            raise SystemExit("budget: для шлюза нужны base_url и token_env")
+    def __init__(self, base_url: str, token_env: str = "SIDECAR_TOKEN", *,
+                 channel: str = "miniapp", timeout: float = 10.0,
+                 opener: Callable[[str, str, dict], dict] | None = None):
+        if not base_url:
+            raise SystemExit("budget: для шлюза панели нужен адрес (--budget-url)")
         self.base_url = base_url.rstrip("/")
         self.token_env = token_env
+        self.channel = channel
         self.timeout = timeout
+        self.configured = bool(os.environ.get(token_env, "").strip())
+        self._opener = opener
 
-    def _call(self, action: str, payload: dict) -> dict:
+    # -- транспорт ---------------------------------------------------------
+
+    def _post(self, path: str, body: dict) -> dict:
+        if self._opener is not None:                      # тестовый транспорт
+            return self._opener("POST", path, body)
         token = os.environ.get(self.token_env, "").strip()
         if not token:
-            raise BudgetUnavailable("Токен шлюза бюджета не настроен")
+            raise BudgetUnavailable("Токен панели не настроен")
         req = urllib.request.Request(
-            f"{self.base_url}/{action}",
-            data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+            self.base_url + path, data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "X-Agent-Token": token},
             method="POST",
         )
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return json.loads(resp.read().decode() or "{}")
+                raw = resp.read().decode()
         except urllib.error.HTTPError as exc:
             if exc.code == 429:
                 raise BudgetExhausted()
-            raise BudgetUnavailable("Шлюз бюджета вернул ошибку")
-        except (urllib.error.URLError, TimeoutError, ValueError):
-            raise BudgetUnavailable("Шлюз бюджета недоступен")
+            if exc.code >= 500:
+                raise BudgetUnknown(f"панель вернула {exc.code}")
+            raise BudgetUnavailable(f"панель отклонила запрос ({exc.code})")
+        except (urllib.error.URLError, TimeoutError):
+            raise BudgetUnknown("панель не ответила")
+        try:
+            data = json.loads(raw or "{}")
+        except ValueError:
+            raise BudgetUnknown("панель вернула не JSON")
+        if not isinstance(data, dict):
+            raise BudgetUnknown("панель вернула не объект")
+        return data
 
-    def reserve(self, ctx: Ctx, operation_id: str, turn_id: str, estimate: int) -> int:
-        data = self._call("reserve", {"turn_id": turn_id, "tenant": ctx.tenant,
-                                      "agent": ctx.agent, "estimate": estimate,
-                                      "operation_id": operation_id})
-        reserved = data.get("reserved", estimate)
-        if isinstance(reserved, bool) or not isinstance(reserved, int) or reserved < 0:
-            raise BudgetUnavailable("Шлюз бюджета вернул некорректный резерв")
-        return reserved
+    # -- контракт шлюза ----------------------------------------------------
 
-    def settle(self, ctx: Ctx, operation_id: str, turn_id: str, tokens: int) -> None:
-        self._call("settle", {"turn_id": turn_id, "tokens": int(tokens),
-                              "operation_id": operation_id})
+    def reserve(self, req: ReserveRequest) -> int:
+        data = self._post("/budget/reserve", {
+            "turn_id": req.turn_id,
+            "model": req.model,
+            # цены считает панель; мы передаём только оценку объёма и явный ноль USD
+            "est_usd": 0.0,
+            "est_input_tokens": int(req.est_tokens),
+            "est_output_tokens": 0,
+        })
+        # Положительный резерв — только явное `true`; пустой 2xx, `false`, строка, 0 — отказ.
+        if data.get("ok") is not True:
+            raise BudgetUnavailable("панель не подтвердила резерв бюджета")
+        return int(req.est_tokens)
+
+    def settle(self, req: TurnReport) -> None:
+        usage = self._post("/usage", {
+            "cache_hit_tokens": int(req.cache_hit_tokens),
+            "cache_miss_tokens": int(req.cache_miss_tokens),
+            "completion_tokens": int(req.completion_tokens),
+            "model": req.model,
+            "turn_id": req.turn_id,
+        })
+        if usage.get("ok") is False:
+            raise BudgetUnknown("панель не приняла расход")
+        message = self._post("/messages", {
+            "channel": self.channel,
+            "user_chars": int(req.user_chars),
+            "answer_chars": int(req.answer_chars),
+            "model": req.model,
+            "error_code": req.error_code,
+            "turn_id": req.turn_id,
+        })
+        if message.get("ok") is False:
+            raise BudgetUnknown("панель не приняла статистику ответа")
 
     def release(self, ctx: Ctx, operation_id: str, turn_id: str) -> None:
-        self._call("release", {"turn_id": turn_id, "operation_id": operation_id})
+        raise NotImplementedError("в панели Олимпа нет /release")
 
 
 # --- исполнитель и доставка -------------------------------------------------
@@ -713,23 +892,27 @@ class ExecRequest:
     action_id: str
     prompt: str
     snapshot: dict[str, Any]
+    model: str = ""
 
 
 @dataclass(frozen=True)
 class ExecResult:
     text: str
-    tokens: int
+    tokens: int | None = None          # None = расход не подтверждён, а не «ноль»
+    usage: dict[str, Any] | None = None
+    model: str = ""
 
 
 @dataclass(frozen=True)
 class DeliveryResult:
-    state: str            # sent | failed | unknown | not_sent
+    state: str            # sent | failed | unknown | not_started
     detail: str = ""
     message_id: int | None = None
 
 
 class Executor:
     demo = False
+    configured = True
 
     def run(self, request: ExecRequest) -> ExecResult:
         raise NotImplementedError
@@ -750,53 +933,112 @@ class DemoExecutor(Executor):
         return ExecResult(text=text, tokens=len(text.split()))
 
 
-class HttpExecutor(Executor):
-    """Реальный вызов агента: POST {url} {turn_id, tenant, agent, prompt, preferences}."""
+class HermesExecutor(Executor):
+    """Исполнитель — API-сервер Hermes (фактические маршруты, без выдумок).
 
-    def __init__(self, url: str, token_env: str, timeout: float = 120.0):
-        if not url:
-            raise SystemExit("executor: для реального режима нужен url")
-        self.url = url
+    POST /v1/runs          Bearer API_SERVER_KEY, Idempotency-Key = turn_id
+                           {input, model?} -> 202 {run_id, status, replayed}
+    GET  /v1/runs/{run_id} -> {object:"hermes.run", run_id, status, output?, usage?}
+    Статусы до терминального опрашиваются с паузой; таймаут опроса — исход неизвестен,
+    повтор запрещён (второй дорогой прогон не запускаем).
+    """
+
+    def __init__(self, base_url: str, token_env: str = "API_SERVER_KEY", *,
+                 model: str = "", timeout: float = 180.0, poll_interval: float = 0.5,
+                 opener: Callable[[str, str, dict, dict], dict] | None = None):
+        if not base_url:
+            raise SystemExit("executor: для реального режима нужен адрес API-сервера Hermes")
+        self.base_url = base_url.rstrip("/")
         self.token_env = token_env
+        self.model = model
         self.timeout = timeout
+        self.poll_interval = poll_interval
+        self.configured = bool(os.environ.get(token_env, "").strip())
+        self._opener = opener
 
-    def run(self, request: ExecRequest) -> ExecResult:
+    def _request(self, method: str, path: str, body: dict) -> tuple[int, dict]:
+        if self._opener is not None:
+            return self._opener(method, path, body, {})
         token = os.environ.get(self.token_env, "").strip()
         if not token:
-            raise ServiceUnavailable("Токен исполнителя не настроен")
-        body = {
-            "turn_id": request.turn_id,
-            "operation_id": request.operation_id,
-            "tenant": request.ctx.tenant,
-            "agent": request.ctx.agent,
-            "action_id": request.action_id,
-            "prompt": request.prompt,
-            "preferences": request.snapshot,
-        }
-        req = urllib.request.Request(
-            self.url, data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
-            method="POST",
-        )
+            raise ServiceUnavailable("Ключ API-сервера не настроен")
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+        if method == "POST" and path == "/v1/runs":
+            headers["Idempotency-Key"] = str(body.get("_idem") or "")
+            body = {k: v for k, v in body.items() if not k.startswith("_")}
+        data = json.dumps(body).encode() if body else None
+        req = urllib.request.Request(self.base_url + path, data=data, headers=headers,
+                                     method=method)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode() or "{}")
+                return resp.status, json.loads(resp.read().decode() or "{}")
         except urllib.error.HTTPError as exc:
-            raise ExecutorError(f"Исполнитель вернул {exc.code}", unknown=exc.code >= 500)
-        except (TimeoutError, urllib.error.URLError, ValueError):
-            # Обрыв/таймаут: расход мог возникнуть — исход неизвестен.
-            raise ExecutorError("Исполнитель не ответил", unknown=True)
-        text = data.get("text")
-        tokens = data.get("tokens", 0)
-        if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
-            raise ExecutorError("Исполнитель вернул некорректный расход", unknown=True)
-        if not isinstance(text, str) or not text.strip():
-            raise ExecutorError("Исполнитель вернул пустой ответ", unknown=True)
-        return ExecResult(text=text, tokens=tokens)
+            raise ExecutorError(f"API-сервер вернул {exc.code}",
+                                unknown=exc.code >= 500 or exc.code == 429)
+        except (urllib.error.URLError, TimeoutError, ValueError):
+            raise ExecutorError("API-сервер не ответил", unknown=True)
+
+    def run(self, request: ExecRequest) -> ExecResult:
+        body: dict[str, Any] = {"input": request.prompt, "_idem": request.turn_id}
+        if self.model:
+            body["model"] = self.model
+        status, data = self._request("POST", "/v1/runs", body)
+        run_id = data.get("run_id")
+        if not isinstance(run_id, str) or not run_id:
+            raise ExecutorError("API-сервер не вернул run_id", unknown=status >= 500)
+        deadline = time.time() + self.timeout
+        while True:
+            _, state = self._request("GET", f"/v1/runs/{run_id}", {})
+            st = str(state.get("status") or "")
+            if st in ("succeeded", "completed", "done"):
+                text = self._output_text(state.get("output"))
+                if not text:
+                    raise ExecutorError("Прогон завершён без ответа", unknown=True)
+                usage = state.get("usage") if isinstance(state.get("usage"), dict) else None
+                return ExecResult(text=text, tokens=self._tokens(usage), usage=usage,
+                                  model=str(state.get("model") or self.model))
+            if st in ("failed", "cancelled", "canceled", "error"):
+                raise ExecutorError(f"Прогон завершён со статусом {st}", unknown=False)
+            if time.time() >= deadline:
+                raise ExecutorError("Исполнитель не закончил прогон", unknown=True)
+            if self._opener is None:
+                time.sleep(self.poll_interval)
+
+    @staticmethod
+    def _output_text(output: Any) -> str:
+        if isinstance(output, str):
+            return output.strip()
+        if isinstance(output, dict):
+            for key in ("text", "content", "output"):
+                if isinstance(output.get(key), str):
+                    return output[key].strip()
+            messages = output.get("messages")
+            if isinstance(messages, list) and messages:
+                last = messages[-1]
+                if isinstance(last, dict) and isinstance(last.get("content"), str):
+                    return last["content"].strip()
+        if isinstance(output, list) and output:
+            return HermesExecutor._output_text(output[-1])
+        return ""
+
+    @staticmethod
+    def _tokens(usage: dict | None) -> int | None:
+        if not isinstance(usage, dict):
+            return None
+        total = 0
+        seen = False
+        for key in ("prompt_tokens", "completion_tokens", "cache_hit_tokens",
+                    "cache_miss_tokens", "input_tokens", "output_tokens"):
+            value = usage.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                total += value
+                seen = True
+        return total if seen else None
 
 
 class Delivery:
     demo = False
+    configured = True
 
     def send(self, ctx: Ctx, text: str, operation_id: str) -> DeliveryResult:
         raise NotImplementedError
@@ -808,60 +1050,51 @@ class DemoDelivery(Delivery):
     demo = True
 
     def send(self, ctx: Ctx, text: str, operation_id: str) -> DeliveryResult:
-        # not_started — единственное честное состояние из контракта: отправки не было.
         return DeliveryResult(state="not_started", detail="демо: сообщение не отправлялось")
 
 
-class TelegramDelivery(Delivery):
-    def __init__(self, registry: Registry, api_base: str = "https://api.telegram.org",
-                 timeout: float = 10.0):
-        self.registry = registry
-        self.api_base = api_base.rstrip("/")
-        self.timeout = timeout
+class AgentChannelDelivery(Delivery):
+    """Доставка — дело канала самого агента (Telegram-бот агента, §9.2).
+
+    Mini App не держит токены ботов: пачку чужих токенов в одном backend
+    размножает доступ. Пока в M1 не согласован узкий интерфейс шлюза доставки,
+    честное состояние — `not_started` с указанием причины, а не «sent».
+    """
+
+    def __init__(self, reason: str = "доставка через канал агента не включена (B12)"):
+        self.reason = reason
+        self.configured = False
 
     def send(self, ctx: Ctx, text: str, operation_id: str) -> DeliveryResult:
-        bot = self.registry.bot(ctx.bot)
-        if bot is None:
-            return DeliveryResult(state="failed", detail="бот не найден в реестре")
-        try:
-            token = bot.token()
-        except ServiceUnavailable:
-            return DeliveryResult(state="failed", detail="токен бота не настроен")
-        payload = json.dumps({"chat_id": ctx.chat_id, "text": text,
-                              "disable_web_page_preview": True}).encode()
-        req = urllib.request.Request(
-            f"{self.api_base}/bot{token}/sendMessage", data=payload,
-            headers={"Content-Type": "application/json"}, method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode() or "{}")
-        except urllib.error.HTTPError as exc:
-            return DeliveryResult(state="unknown" if exc.code >= 500 else "failed",
-                                  detail=f"Telegram HTTP {exc.code}")
-        except (TimeoutError, urllib.error.URLError, ValueError):
-            return DeliveryResult(state="unknown", detail="Telegram не ответил")
-        if not data.get("ok"):
-            return DeliveryResult(state="failed", detail="Telegram отклонил сообщение")
-        message_id = data.get("result", {}).get("message_id")
-        return DeliveryResult(state="sent", detail="отправлено",
-                              message_id=message_id if isinstance(message_id, int) else None)
-
+        return DeliveryResult(state="not_started", detail=self.reason)
 
 # --- сервис -----------------------------------------------------------------
 
 PLAN_TTL = 300
 SESSION_TTL = 1800
+LEASE_TTL = 90.0
+QUEUE_MAX = 200
+RETENTION_DAYS = 30
+VERSION = "m1.2"
 
 
 class Service:
-    """Сквозной сценарий: вход, настройки, предпросмотр, приём операции, работник, доставка."""
+    """Сквозной сценарий: вход, настройки, предпросмотр, приём, работник, доставка.
+
+    Порядок исполнения (R07/R09): durable намерение → идемпотентный резерв →
+    прогон агента → сохранение результата → отчёт о расходе → доставка.
+    Внешние вызовы не делаются до фиксации намерения, и каждый исход пишется
+    в базу отдельно, поэтому падение между шагами не теряет и не удваивает деньги.
+    """
 
     def __init__(self, registry: Registry, store: Store, *, budget: BudgetGateway,
                  executor: Executor, delivery: Delivery, demo: bool,
                  clock: Callable[[], float] = time.time,
-                 workers: int = 2, rate_limit: int = 120,
-                 hooks: dict[str, Callable[[str], None]] | None = None):
+                 workers: int = 1, rate_limit: int = 120,
+                 hooks: dict[str, Callable[[str], None]] | None = None,
+                 queue_max: int = QUEUE_MAX, lease_ttl: float = LEASE_TTL,
+                 stop_timeout: float = 10.0, retention_days: int = RETENTION_DAYS,
+                 model: str = ""):
         self.registry = registry
         self.store = store
         self.budget = budget
@@ -869,15 +1102,21 @@ class Service:
         self.delivery = delivery
         self.demo = bool(demo)
         self.clock = clock
+        self.model = model
         self.prefs = PrefsService(store, clock)
         self.rate_limit = rate_limit
         self.hooks = hooks or {}
+        self.queue_max = int(queue_max)
+        self.lease_ttl = float(lease_ttl)
+        self.stop_timeout = float(stop_timeout)
+        self.retention_days = int(retention_days)
+        self.worker_id = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self._stop = threading.Event()
         self._wake = threading.Condition()
         self._threads: list[threading.Thread] = []
-        self._worker_count = workers
+        self._worker_count = max(1, int(workers))
         self._janitor: threading.Thread | None = None
-        self._fds_baseline: int | None = None
+        self._closed_cleanly = True
 
     # --- запуск и остановка ------------------------------------------------
 
@@ -891,15 +1130,22 @@ class Service:
         self._janitor.start()
 
     def stop(self) -> None:
+        """Останов: работникам даётся время, БД закрывается только если они встали."""
         self._stop.set()
         with self._wake:
             self._wake.notify_all()
+        deadline = time.time() + self.stop_timeout
         for t in self._threads:
-            t.join(timeout=5)
+            t.join(timeout=max(0.1, deadline - time.time()))
+        alive = [t.name for t in self._threads if t.is_alive()]
         self._threads.clear()
         if self._janitor is not None:
-            self._janitor.join(timeout=5)
+            self._janitor.join(timeout=max(0.1, deadline - time.time()))
             self._janitor = None
+        if alive:
+            # Закрывать БД под живым потоком — гарантированный сбой в середине записи.
+            self._closed_cleanly = False
+            raise ServiceUnavailable(f"Не остановились: {', '.join(alive)}")
         self.store.close()
 
     def hook(self, name: str) -> None:
@@ -907,31 +1153,78 @@ class Service:
         if fn is not None:
             fn(name)
 
+    # --- права (R08) -------------------------------------------------------
+
+    def check_access(self, ctx: Ctx, action_id: str | None = None) -> tuple[Registration, Tenant]:
+        """Актуальная регистрация, привязка и право на действие — в одной точке.
+
+        Вызывается на входе, на предпросмотре, при приёме, перед резервом,
+        перед исполнением и перед доставкой: отзыв прав или перепривязка
+        после принятия задания обязаны остановить работу.
+        """
+        self.registry.refresh()
+        registration = self.registry.registration(ctx.bot, ctx.telegram_id)
+        if registration is None or not registration.active:
+            raise AuthError("AUTH_INVALID", "Доступ отозван")
+        if (registration.tenant != ctx.tenant or registration.agent != ctx.agent
+                or registration.chat_id != ctx.chat_id):
+            raise AuthError("AUTH_INVALID", "Доступ изменён, откройте приложение заново")
+        tenant = self.registry.tenant(registration.tenant)
+        if tenant is None:
+            raise ApiError("SERVICE_UNAVAILABLE", "Агент не настроен")
+        if action_id is not None and action_id not in tenant.actions:
+            raise ApiError("ACTION_NOT_AVAILABLE", "Этот тестовый запрос недоступен")
+        return registration, tenant
+
     # --- восстановление ----------------------------------------------------
 
-    def recover(self) -> None:
-        """Долговечная очередь: незапущенные задания продолжаются, начатые — не повторяются."""
+    def recover(self) -> dict[str, int]:
+        """Долговечная очередь: только просроченные аренды, и по стадии.
+
+        `reserve` и `report` идемпотентны по `turn_id` — их можно повторить;
+        прогон агента и доставка не повторяются: исход неизвестен и уходит в сверку.
+        """
         now = self.clock()
-        rows = self.store.all("SELECT * FROM jobs WHERE state='running'")
+        stats = {"requeued": 0, "unknown": 0, "reenqueued_ops": 0}
+        rows = self.store.all(
+            "SELECT j.*, o.execution_status AS op_status FROM jobs j "
+            "JOIN operations o ON o.operation_id=j.operation_id "
+            "WHERE j.state='running' AND (j.lease_until IS NULL OR j.lease_until<?)", (now,)
+        )
+        for row in rows:
+            stage = row["stage"] or "reserve"
+            with self.store.tx() as conn:
+                if stage in ("reserve", "report"):
+                    conn.execute(
+                        "UPDATE jobs SET state='queued', lease_owner=NULL, lease_until=NULL,"
+                        " next_attempt_at=NULL WHERE id=? AND state='running'", (row["id"],))
+                    stats["requeued"] += 1
+                    continue
+                if stage == "execute":
+                    conn.execute(
+                        "UPDATE operations SET execution_status='failed',"
+                        " delivery_status='not_started', budget_status='unknown',"
+                        " error_code='EXECUTION_UNKNOWN', updated_at=? WHERE operation_id=?",
+                        (now, row["operation_id"]))
+                    self._reconcile(conn, row["operation_id"], "execution",
+                                    "аренда истекла на стадии прогона")
+                else:  # deliver
+                    conn.execute(
+                        "UPDATE operations SET delivery_status='unknown', updated_at=?"
+                        " WHERE operation_id=?", (now, row["operation_id"]))
+                    self._reconcile(conn, row["operation_id"], "delivery",
+                                    "аренда истекла на стадии доставки")
+                conn.execute(
+                    "UPDATE jobs SET state='done', finished_at=?, lease_owner=NULL,"
+                    " lease_until=NULL, note='lease_expired' WHERE id=?", (now, row["id"]))
+                stats["unknown"] += 1
         with self.store.tx() as conn:
-            for row in rows:
-                conn.execute(
-                    "UPDATE operations SET execution_status='failed', delivery_status='unknown',"
-                    " budget_status='unknown', error_code='EXECUTION_UNKNOWN', updated_at=? "
-                    "WHERE operation_id=? AND execution_status IN ('accepted','running')",
-                    (now, row["operation_id"]),
-                )
-                conn.execute(
-                    "UPDATE jobs SET state='orphaned', finished_at=? WHERE id=? AND state='running'",
-                    (now, row["id"]),
-                )
-            # Операция принята, а задания нет (сбой между вставками) — ставим в очередь.
-            conn.execute(
-                "INSERT OR IGNORE INTO jobs(operation_id,state,attempts,created_at) "
-                "SELECT o.operation_id,'queued',0,? FROM operations o "
+            stats["reenqueued_ops"] = conn.execute(
+                "INSERT INTO jobs(operation_id,state,attempts,created_at,stage) "
+                "SELECT o.operation_id,'queued',0,?,'reserve' FROM operations o "
                 "LEFT JOIN jobs j ON j.operation_id=o.operation_id "
-                "WHERE j.id IS NULL AND o.execution_status='accepted'", (now,),
-            )
+                "WHERE j.id IS NULL AND o.execution_status='accepted'", (now,)).rowcount
+        return stats
 
     # --- вход --------------------------------------------------------------
 
@@ -942,7 +1235,6 @@ class Service:
         verified = verify_init_data(init_data, bot.token(), now=self.clock())
         registration = self.registry.registration(bot_hint, verified["telegram_id"])
         if registration is None or not registration.active:
-            # Подлинная подпись не даёт права доступа: нужна серверная регистрация.
             raise AuthError("FORBIDDEN", "Доступ не настроен — обратитесь к администратору")
         if registration.tenant != bot.tenant:
             raise AuthError("FORBIDDEN", "Доступ не настроен — обратитесь к администратору")
@@ -976,13 +1268,7 @@ class Service:
             raise AuthError("AUTH_EXPIRED", "Сессия истекла, откройте приложение заново")
         ctx = Ctx(tenant=row["tenant"], agent=row["agent"], telegram_id=row["telegram_id"],
                   bot=row["bot"], chat_id=row["chat_id"])
-        # Живая проверка регистрации: отзыв и перепривязка закрывают открытую сессию.
-        registration = self.registry.registration(ctx.bot, ctx.telegram_id)
-        if registration is None or not registration.active:
-            raise AuthError("AUTH_INVALID", "Доступ отозван")
-        if (registration.tenant != ctx.tenant or registration.agent != ctx.agent
-                or registration.chat_id != ctx.chat_id):
-            raise AuthError("AUTH_INVALID", "Доступ изменён, откройте приложение заново")
+        self.check_access(ctx)          # отзыв и перепривязка закрывают открытую сессию
         return ctx
 
     def close_session(self, token: str) -> None:
@@ -990,22 +1276,38 @@ class Service:
             conn.execute("DELETE FROM sessions WHERE token_hash=?",
                          (hashlib.sha256(token.encode()).hexdigest(),))
 
+    # --- готовность --------------------------------------------------------
+
+    def readiness(self) -> dict[str, Any]:
+        """liveness процесса и readiness зависимостей — разные вещи."""
+        checks = {
+            "executor": bool(getattr(self.executor, "configured", True)),
+            "budget": bool(getattr(self.budget, "configured", True)),
+            "delivery": bool(getattr(self.delivery, "configured", True))
+            and not getattr(self.delivery, "demo", False),
+            "workers": not self._stop.is_set(),
+        }
+        ready = all(checks.values()) and not self.demo
+        return {
+            "status": "ok" if ready else "degraded",
+            "mode": "demo" if self.demo else "live",
+            "ready": ready,
+            "checks": checks,
+            "version": VERSION,
+        }
+
     # --- чтение ------------------------------------------------------------
 
     def me(self, ctx: Ctx) -> dict[str, Any]:
-        tenant = self.registry.tenant(ctx.tenant)
-        if tenant is None:
-            raise ApiError("SERVICE_UNAVAILABLE", "Агент не настроен")
-        status = "available" if not self._stop.is_set() else "degraded"
-        if isinstance(self.executor, DemoExecutor) or type(self.executor).__name__ == "UnavailableExecutor":
-            status = "degraded"
+        registration, tenant = self.check_access(ctx)
+        state = self.readiness()
         return {
             "agent_name": tenant.agent_name,
             "capabilities": {
                 "preferences": True,
                 "style_test": "style_test" in tenant.actions,
             },
-            "service_status": status,
+            "service_status": "available" if state["ready"] else "degraded",
         }
 
     def preferences(self, ctx: Ctx) -> dict[str, Any]:
@@ -1016,11 +1318,7 @@ class Service:
 
     def preview(self, ctx: Ctx, payload: dict[str, Any]) -> dict[str, Any]:
         action_id = payload["action_id"]
-        tenant = self.registry.tenant(ctx.tenant)
-        if tenant is None:
-            raise ApiError("SERVICE_UNAVAILABLE", "Агент не настроен")
-        if action_id not in tenant.actions:
-            raise ApiError("ACTION_NOT_AVAILABLE", "Этот тестовый запрос недоступен")
+        _, tenant = self.check_access(ctx, action_id)
         current = self.prefs.get(ctx)
         if current["version"] != payload["expected_preferences_version"]:
             raise ApiError("VERSION_CONFLICT", "Настройки изменились, обновите экран")
@@ -1054,7 +1352,7 @@ class Service:
             "requires_confirmation": True,
         }
 
-    # --- исполнение --------------------------------------------------------
+    # --- приём операции (R07) ----------------------------------------------
 
     @staticmethod
     def payload_hash(ctx: Ctx, plan_id: str) -> str:
@@ -1063,88 +1361,120 @@ class Service:
         ).hexdigest()
 
     def execute(self, ctx: Ctx, payload: dict[str, Any], idem_key: str) -> dict[str, Any]:
+        """Приём: одна транзакция, ноль внешних вызовов.
+
+        Ключ идемпотентности, операция и задание фиксируются вместе; `budget_status`
+        начинается с `not_reserved`. Резерв делает работник — идемпотентно по `turn_id`.
+        """
         plan_id = payload["plan_id"]
-        tenant = self.registry.tenant(ctx.tenant)
-        if tenant is None:
-            raise ApiError("SERVICE_UNAVAILABLE", "Агент не настроен")
         digest = self.payload_hash(ctx, plan_id)
 
-        existing = self._by_idem(ctx, idem_key)
-        if existing is not None:
-            if existing["payload_hash"] != digest:
+        # Повтор по ключу отвечает прежней операцией до любых проверок бюджета.
+        known = self._by_idem(ctx, idem_key)
+        if known is not None:
+            if known["payload_hash"] != digest:
                 raise ApiError("IDEMPOTENCY_CONFLICT",
                                "Ключ идемпотентности уже использован для другого запроса")
-            return self.operation_view(self._operation_row(existing["operation_id"]))
-
-        try:
-            plan = self._plan_for(ctx, plan_id)
-        except _ExistingOperation as exc:
-            return self.operation_view(self._operation_row(exc.operation_id))
-        current = self.prefs.get(ctx)
-        if plan["preferences_version"] != current["version"]:
-            raise ApiError("VERSION_CONFLICT", "Настройки изменились, сделайте предпросмотр заново")
-
-        operation_id = uuid.uuid4().hex
-        turn_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"agentnya:{ctx.tenant}:{operation_id}"))
-        estimate = tenant.estimate_tokens
-
-        # Резерв — до записи операции и вне транзакции базы: сетевой вызов не держит блокировку.
-        reserved = self.budget.reserve(ctx, operation_id, turn_id, estimate)
+            return self.operation_view(self._operation_row(known["operation_id"]))
+        plan_state = self.store.one(
+            "SELECT status FROM plans WHERE plan_id=? AND tenant=? AND agent=? AND telegram_id=?",
+            (plan_id, *ctx.owner_key))
+        if plan_state is None:
+            raise ApiError("NOT_FOUND", "Предпросмотр не найден — сделайте новый")
+        if plan_state["status"] == "open":
+            tenant_pre = self.registry.tenant(ctx.tenant)
+            if tenant_pre is not None:
+                try:
+                    self.budget.precheck(ctx, tenant_pre.estimate_tokens)
+                except BudgetExhausted:
+                    raise ApiError("BUDGET_EXHAUSTED", "Бюджет на этот запрос исчерпан")
+                except BudgetUnavailable:
+                    raise ApiError("BUDGET_UNAVAILABLE", "Учёт бюджета недоступен")
+                except NotImplementedError:
+                    pass
         try:
             with self.store.tx() as conn:
                 now = self.clock()
-                try:
-                    conn.execute(
-                        "INSERT INTO idempotency(tenant,agent,telegram_id,key,payload_hash,"
-                        "operation_id,created_at) VALUES(?,?,?,?,?,?,?)",
-                        (*ctx.owner_key, idem_key, digest, operation_id, now),
-                    )
-                except sqlite3.IntegrityError:
-                    row = conn.execute(
-                        "SELECT * FROM idempotency WHERE tenant=? AND agent=? AND telegram_id=? AND key=?",
-                        (*ctx.owner_key, idem_key),
-                    ).fetchone()
-                    if row is None or row["payload_hash"] != digest:
+                existing = conn.execute(
+                    "SELECT * FROM idempotency WHERE tenant=? AND agent=? AND telegram_id=? AND key=?",
+                    (*ctx.owner_key, idem_key),
+                ).fetchone()
+                if existing is not None:
+                    if existing["payload_hash"] != digest:
                         raise ApiError("IDEMPOTENCY_CONFLICT",
                                        "Ключ идемпотентности уже использован для другого запроса")
-                    raise _ExistingOperation(row["operation_id"])
+                    raise _ExistingOperation(existing["operation_id"])
 
+                plan = conn.execute(
+                    "SELECT * FROM plans WHERE plan_id=? AND tenant=? AND agent=? AND telegram_id=?",
+                    (plan_id, *ctx.owner_key),
+                ).fetchone()
+                if plan is None:
+                    raise ApiError("NOT_FOUND", "Предпросмотр не найден — сделайте новый")
+                if plan["status"] != "open":
+                    row = conn.execute("SELECT operation_id FROM operations WHERE plan_id=?",
+                                       (plan_id,)).fetchone()
+                    if row is None:
+                        raise ApiError("NOT_FOUND", "Предпросмотр уже использован — сделайте новый")
+                    # Второй ключ на тот же план — тот же результат: псевдоним пишется
+                    # в этой же транзакции и коммитится (исключение откатило бы его).
+                    raise _ExistingOperation(row["operation_id"])
+                if plan["expires_at"] <= now:
+                    raise ApiError("PLAN_EXPIRED", "Предпросмотр истёк — сделайте новый")
+
+                _, tenant = self.check_access(ctx, plan["action_id"])
+                live = conn.execute(
+                    "SELECT version FROM preferences WHERE tenant=? AND agent=? AND telegram_id=?",
+                    ctx.owner_key,
+                ).fetchone()
+                if int(live["version"] if live else 0) != plan["preferences_version"]:
+                    raise ApiError("VERSION_CONFLICT", "Настройки изменились, сделайте предпросмотр заново")
+                if not getattr(self.executor, "configured", True):
+                    raise ApiError("SERVICE_UNAVAILABLE", "Исполнитель не настроен")
+
+                pending = conn.execute(
+                    "SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running','blocked')"
+                ).fetchone()[0]
+                if int(pending) >= self.queue_max:
+                    raise ApiError("SERVICE_UNAVAILABLE", "Очередь заданий переполнена")
+
+                operation_id = uuid.uuid4().hex
+                turn_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"agentnya:{ctx.tenant}:{operation_id}"))
+                conn.execute(
+                    "INSERT INTO operations(operation_id,tenant,agent,telegram_id,bot,chat_id,plan_id,"
+                    "turn_id,execution_status,delivery_status,budget_status,error_code,reply_text,"
+                    "tokens_used,reserved_tokens,demo,created_at,updated_at,usage_json,model) "
+                    "VALUES(?,?,?,?,?,?,?,?,'accepted','not_started','not_reserved',NULL,NULL,"
+                    "NULL,0,?,?,?,NULL,?)",
+                    (operation_id, *ctx.owner_key, ctx.bot, ctx.chat_id, plan_id, turn_id,
+                     1 if self.demo else 0, now, now, tenant.estimate_model or self.model),
+                )
+                conn.execute(
+                    "INSERT INTO jobs(operation_id,state,attempts,created_at,stage,next_attempt_at) "
+                    "VALUES(?,'queued',0,?,'reserve',?)", (operation_id, now, now),
+                )
+                conn.execute(
+                    "INSERT INTO idempotency(tenant,agent,telegram_id,key,payload_hash,"
+                    "operation_id,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (*ctx.owner_key, idem_key, digest, operation_id, now))
                 consumed = conn.execute(
                     "UPDATE plans SET status='consumed' WHERE plan_id=? AND status='open'", (plan_id,)
                 ).rowcount
                 if consumed != 1:
                     raise ApiError("NOT_FOUND", "Предпросмотр не найден — сделайте новый")
-                plan_version = conn.execute(
-                    "SELECT version FROM preferences WHERE tenant=? AND agent=? AND telegram_id=?",
-                    ctx.owner_key,
-                ).fetchone()
-                live_version = int(plan_version["version"]) if plan_version else 0
-                if live_version != plan["preferences_version"]:
-                    raise ApiError("VERSION_CONFLICT", "Настройки изменились, сделайте предпросмотр заново")
-                conn.execute(
-                    "INSERT INTO operations(operation_id,tenant,agent,telegram_id,bot,chat_id,plan_id,"
-                    "turn_id,execution_status,delivery_status,budget_status,error_code,reply_text,"
-                    "tokens_used,reserved_tokens,demo,created_at,updated_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,'accepted','not_started','reserved',NULL,NULL,NULL,?,?,?,?)",
-                    (operation_id, *ctx.owner_key, ctx.bot, ctx.chat_id, plan_id, turn_id,
-                     reserved, 1 if self.demo else 0, now, now),
-                )
-                conn.execute(
-                    "INSERT INTO jobs(operation_id,state,attempts,created_at) VALUES(?,'queued',0,?)",
-                    (operation_id, now),
-                )
         except _ExistingOperation as exc:
-            self._safe_release(ctx, operation_id, turn_id)
+            # Псевдоним второго ключа — отдельной транзакцией: откат приёма его не тронет.
+            with self.store.tx() as conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO idempotency(tenant,agent,telegram_id,key,"
+                    "payload_hash,operation_id,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (*ctx.owner_key, idem_key, digest, exc.operation_id, self.clock()))
             return self.operation_view(self._operation_row(exc.operation_id))
-        except BaseException:
-            # Резерв снят только пока исполнение не начиналось — это безопасно.
-            self._safe_release(ctx, operation_id, turn_id)
-            raise
 
         self.hook("after_accept")
         with self._wake:
             self._wake.notify_all()
-        return self.operation_view(self._operation_row(operation_id))
+        return self.operation_view(self._operation_row(self._operation_id_by_plan(plan_id)))
 
     def _by_idem(self, ctx: Ctx, idem_key: str) -> sqlite3.Row | None:
         return self.store.one(
@@ -1152,22 +1482,11 @@ class Service:
             (*ctx.owner_key, idem_key),
         )
 
-    def _plan_for(self, ctx: Ctx, plan_id: str) -> sqlite3.Row:
-        plan = self.store.one(
-            "SELECT * FROM plans WHERE plan_id=? AND tenant=? AND agent=? AND telegram_id=?",
-            (plan_id, *ctx.owner_key),
-        )
-        if plan is None:
-            raise ApiError("NOT_FOUND", "Предпросмотр не найден — сделайте новый")
-        if plan["status"] != "open":
-            # Повтор по тому же плану отдаёт уже принятую операцию, но только по ключу.
-            row = self.store.one("SELECT operation_id FROM operations WHERE plan_id=?", (plan_id,))
-            if row is not None:
-                raise _ExistingOperation(row["operation_id"])
-            raise ApiError("NOT_FOUND", "Предпросмотр уже использован — сделайте новый")
-        if plan["expires_at"] <= self.clock():
-            raise ApiError("PLAN_EXPIRED", "Предпросмотр истёк — сделайте новый")
-        return plan
+    def _operation_id_by_plan(self, plan_id: str) -> str:
+        row = self.store.one("SELECT operation_id FROM operations WHERE plan_id=?", (plan_id,))
+        if row is None:
+            raise ApiError("NOT_FOUND", "Операция не найдена")
+        return row["operation_id"]
 
     def _operation_row(self, operation_id: str) -> sqlite3.Row:
         row = self.store.one("SELECT * FROM operations WHERE operation_id=?", (operation_id,))
@@ -1195,12 +1514,12 @@ class Service:
             "updated_at": iso(row["updated_at"]),
         }
 
-    def _safe_release(self, ctx: Ctx, operation_id: str, turn_id: str) -> None:
-        try:
-            self.budget.release(ctx, operation_id, turn_id)
-        except ApiError:
-            # Не удалось вернуть резерв — это увидит сверка, операция не создана.
-            pass
+    @staticmethod
+    def _reconcile(conn: sqlite3.Connection, operation_id: str, kind: str, detail: str) -> None:
+        conn.execute(
+            "INSERT INTO reconcile(operation_id,kind,detail,created_at) VALUES(?,?,?,?)",
+            (operation_id, kind, detail[:200], time.time()),
+        )
 
     # --- работник ----------------------------------------------------------
 
@@ -1213,101 +1532,293 @@ class Service:
                 continue
             try:
                 self._process(job)
+            except ServiceUnavailable:
+                self._release_lease(job["id"])
             except BaseException as exc:  # noqa: BLE001 — worker не должен умирать молча
                 self._fail_job(job["operation_id"], f"worker: {type(exc).__name__}")
 
     def _claim_job(self) -> sqlite3.Row | None:
+        now = self.clock()
         with self.store.tx() as conn:
             row = conn.execute(
-                "SELECT j.*, o.tenant, o.agent, o.telegram_id, o.bot, o.chat_id "
-                "FROM jobs j JOIN operations o ON o.operation_id=j.operation_id "
-                "WHERE j.state='queued' ORDER BY j.id LIMIT 1"
+                "SELECT j.* FROM jobs j WHERE j.state='queued' "
+                "AND (j.next_attempt_at IS NULL OR j.next_attempt_at<=?) ORDER BY j.id LIMIT 1",
+                (now,),
             ).fetchone()
             if row is None:
                 return None
             claimed = conn.execute(
-                "UPDATE jobs SET state='running', started_at=?, attempts=attempts+1 "
-                "WHERE id=? AND state='queued'", (self.clock(), row["id"]),
+                "UPDATE jobs SET state='running', started_at=COALESCE(started_at,?),"
+                " lease_owner=?, lease_until=?, attempts=attempts+1, note=NULL "
+                "WHERE id=? AND state='queued'",
+                (now, self.worker_id, now + self.lease_ttl, row["id"]),
             ).rowcount
             if claimed != 1:
                 return None
             conn.execute(
                 "UPDATE operations SET execution_status='running', updated_at=? "
                 "WHERE operation_id=? AND execution_status='accepted'",
-                (self.clock(), row["operation_id"]),
+                (now, row["operation_id"]),
             )
         return row
+
+    def _release_lease(self, job_id: int) -> None:
+        with self.store.tx() as conn:
+            conn.execute(
+                "UPDATE jobs SET state='queued', lease_owner=NULL, lease_until=NULL WHERE id=?"
+                " AND state='running'", (job_id,))
+
+    def _lease_lost(self, job_id: int) -> bool:
+        row = self.store.one("SELECT lease_owner, lease_until FROM jobs WHERE id=?", (job_id,))
+        if row is None:
+            return True
+        return row["lease_owner"] != self.worker_id or (row["lease_until"] or 0) <= self.clock()
+
+    def _heartbeat(self, job_id: int) -> None:
+        with self.store.tx() as conn:
+            conn.execute(
+                "UPDATE jobs SET lease_until=? WHERE id=? AND lease_owner=?",
+                (self.clock() + self.lease_ttl, job_id, self.worker_id))
 
     def _process(self, job: sqlite3.Row) -> None:
         operation_id = job["operation_id"]
         op = self._operation_row(operation_id)
+        if op["execution_status"] in ("succeeded", "failed"):
+            self._close_job(job["id"])
+            return
         plan = self.store.one("SELECT * FROM plans WHERE plan_id=?", (op["plan_id"],))
         if plan is None:
-            self._fail_job(operation_id, "PLAN_LOST")
+            self._finish_failed(operation_id, "PLAN_LOST", budget_status="unknown")
+            self._close_job(job["id"])
             return
-        snapshot = json.loads(plan["snapshot"])
         ctx = Ctx(tenant=op["tenant"], agent=op["agent"], telegram_id=op["telegram_id"],
                   bot=op["bot"], chat_id=op["chat_id"])
-        request = ExecRequest(ctx=ctx, operation_id=operation_id, turn_id=op["turn_id"],
-                              action_id=plan["action_id"], prompt=plan["prompt"], snapshot=snapshot)
+        snapshot = json.loads(plan["snapshot"])
+        stage = job["stage"] or "reserve"
 
+        if stage == "reserve":
+            if not self._stage_reserve(job, op, ctx, plan):
+                return
+            stage = "execute"
+        if stage == "execute":
+            if not self._stage_execute(job, op, ctx, plan, snapshot):
+                return
+            stage = "report"
+        if stage == "report":
+            if not self._stage_report(job, op, ctx, plan):
+                return
+            stage = "deliver"
+        if stage == "deliver":
+            self._stage_deliver(job, op, ctx, plan)
+
+    def _stage_reserve(self, job, op, ctx, plan) -> bool:
+        operation_id = op["operation_id"]
+        try:
+            _, tenant = self.check_access(ctx, plan["action_id"])
+        except ApiError as exc:
+            # Права отозваны до резерва: денег не трогаем вовсе.
+            self._finish_failed(operation_id, exc.code, budget_status="not_reserved")
+            self._close_job(job["id"])
+            return False
+        if not getattr(self.budget, "configured", True):
+            self._finish_failed(operation_id, "BUDGET_UNAVAILABLE", budget_status="not_reserved")
+            self._close_job(job["id"])
+            return False
+        req = ReserveRequest(ctx=ctx, operation_id=operation_id, turn_id=op["turn_id"],
+                             est_tokens=tenant.estimate_tokens,
+                             model=op["model"] or self.model)
+        try:
+            reserved = self.budget.reserve(req)
+        except BudgetExhausted:
+            self._finish_failed(operation_id, "BUDGET_EXHAUSTED", budget_status="not_reserved")
+            self._close_job(job["id"])
+            return False
+        except BudgetUnavailable as exc:
+            self._finish_failed(operation_id, "BUDGET_UNAVAILABLE", budget_status="not_reserved",
+                                detail=str(exc))
+            self._close_job(job["id"])
+            return False
+        except BudgetUnknown as exc:
+            # Резерв мог состояться: операция остаётся в блокировке, нужен сверщик.
+            with self.store.tx() as conn:
+                self._reconcile(conn, operation_id, "reserve", str(exc))
+                conn.execute(
+                    "UPDATE operations SET execution_status='accepted', budget_status='unknown',"
+                    " error_code='BUDGET_UNAVAILABLE', updated_at=? WHERE operation_id=?",
+                    (self.clock(), operation_id))
+                conn.execute(
+                    "UPDATE jobs SET state='blocked', lease_owner=NULL, lease_until=NULL,"
+                    " note='reserve_unknown' WHERE id=?", (job["id"],))
+            return False
+        with self.store.tx() as conn:
+            conn.execute(
+                "UPDATE operations SET budget_status='reserved', reserved_tokens=?, updated_at=?"
+                " WHERE operation_id=?", (reserved, self.clock(), operation_id))
+            conn.execute(
+                "UPDATE jobs SET stage='execute', lease_until=? WHERE id=?",
+                (self.clock() + self.lease_ttl, job["id"]))
+        self.hook("after_reserve")
+        return True
+
+    def _stage_execute(self, job, op, ctx, plan, snapshot) -> bool:
+        operation_id = op["operation_id"]
+        try:
+            self.check_access(ctx, plan["action_id"])
+        except ApiError as exc:
+            self._finish_failed(operation_id, exc.code, budget_status="unknown",
+                                reconcile_kind="reserve_hold",
+                                detail="права отозваны после резерва")
+            self._close_job(job["id"])
+            return False
+        request = ExecRequest(ctx=ctx, operation_id=operation_id, turn_id=op["turn_id"],
+                              action_id=plan["action_id"], prompt=plan["prompt"],
+                              snapshot=snapshot, model=op["model"] or self.model)
         try:
             result = self.executor.run(request)
         except ExecutorError as exc:
-            # Неизвестный исход — не повторяем вслепую и не освобождаем резерв целиком.
-            if not exc.unknown:
-                try:
-                    self.budget.release(ctx, operation_id, op["turn_id"])
-                except ApiError:
-                    pass
-            self._finish_failed(operation_id, "EXECUTION_UNKNOWN" if exc.unknown else "EXECUTION_FAILED",
-                                budget_unknown=exc.unknown)
-            return
-        except ApiError:
-            self._finish_failed(operation_id, "SERVICE_UNAVAILABLE", budget_unknown=False)
-            return
-
-        self.hook("after_execute")
-        tokens = max(0, int(result.tokens))
-        budget_ok = True
-        try:
-            self.budget.settle(ctx, operation_id, op["turn_id"], tokens)
-        except ApiError:
-            budget_ok = False
-
-        delivery = self.delivery.send(ctx, result.text, operation_id)
+            if exc.unknown:
+                self._finish_failed(operation_id, "EXECUTION_UNKNOWN", budget_status="unknown",
+                                    reconcile_kind="execution",
+                                    detail="прогон агента: исход неизвестен")
+            else:
+                budget_status, kind = "unknown", "reserve_hold"
+                if getattr(self.budget, "release_supported", True):
+                    try:
+                        self.budget.release(ctx, operation_id, op["turn_id"])
+                        budget_status, kind = "released", None
+                    except (ApiError, NotImplementedError):
+                        budget_status, kind = "unknown", "reserve_hold"
+                self._finish_failed(operation_id, "EXECUTION_FAILED", budget_status=budget_status,
+                                    reconcile_kind=kind, detail="прогон агента завершился ошибкой")
+            self._close_job(job["id"])
+            return False
+        except ApiError as exc:
+            self._finish_failed(operation_id, exc.code, budget_status="unknown",
+                                reconcile_kind="reserve_hold", detail=str(exc))
+            self._close_job(job["id"])
+            return False
+        if self._lease_lost(job["id"]):
+            # Пока агент работал, аренда истекла: другой работник мог взять задание.
+            # Прогон уже оплачен, поэтому повтор запрещён, исход — неопределённый.
+            self._finish_failed(operation_id, "EXECUTION_UNKNOWN", budget_status="unknown",
+                                reconcile_kind="execution",
+                                detail="аренда истекла во время прогона")
+            with self.store.tx() as conn:
+                conn.execute(
+                    "UPDATE jobs SET state='orphaned', finished_at=?, note='lease_lost'"
+                    " WHERE id=?", (self.clock(), job["id"]))
+            return False
+        # Результат фиксируется до отчёта о расходе и доставки: подтверждённый
+        # ответ не может потеряться из-за сбоя на следующем шаге.
         with self.store.tx() as conn:
             conn.execute(
+                "UPDATE operations SET reply_text=?, tokens_used=?, usage_json=?, model=?,"
+                " updated_at=? WHERE operation_id=?",
+                (result.text, result.tokens, json.dumps(result.usage or {}, sort_keys=True),
+                 result.model or op["model"] or self.model, self.clock(), operation_id))
+            conn.execute("UPDATE jobs SET stage='report', lease_until=? WHERE id=?",
+                         (self.clock() + self.lease_ttl, job["id"]))
+        self.hook("after_execute")
+        return True
+
+    def _stage_report(self, job, op, ctx, plan) -> bool:
+        op = self._operation_row(op["operation_id"])      # результат уже записан в базу
+        operation_id = op["operation_id"]
+        usage = json.loads(op["usage_json"] or "{}") if op["usage_json"] else {}
+        tokens = op["tokens_used"]
+        if tokens is None and not usage:
+            # Расхода нет: отчёт не нужен, но и «settled» писать нельзя.
+            with self.store.tx() as conn:
+                conn.execute(
+                    "UPDATE operations SET budget_status='unknown', updated_at=? WHERE operation_id=?",
+                    (self.clock(), operation_id))
+                self._reconcile(conn, operation_id, "usage", "исполнитель не сообщил расход")
+                conn.execute("UPDATE jobs SET stage='deliver', lease_until=? WHERE id=?",
+                             (self.clock() + self.lease_ttl, job["id"]))
+            return True
+        report = TurnReport(
+            ctx=ctx, operation_id=operation_id, turn_id=op["turn_id"],
+            model=op["model"] or self.model,
+            cache_hit_tokens=int(usage.get("cache_hit_tokens") or 0),
+            cache_miss_tokens=int(usage.get("cache_miss_tokens") or 0)
+            or int(usage.get("prompt_tokens") or 0),
+            completion_tokens=int(usage.get("completion_tokens") or 0)
+            or int(tokens or 0),
+            user_chars=len(plan["prompt"] or ""),
+            answer_chars=len(op["reply_text"] or ""),
+        )
+        try:
+            self.budget.settle(report)
+            budget_status = "settled"
+        except BudgetUnknown as exc:
+            budget_status = "unknown"
+            with self.store.tx() as conn:
+                self._reconcile(conn, operation_id, "settle", str(exc))
+        except (BudgetUnavailable, ApiError) as exc:
+            budget_status = "unknown"
+            with self.store.tx() as conn:
+                self._reconcile(conn, operation_id, "settle", str(exc))
+        except NotImplementedError:
+            budget_status = "unknown"
+        with self.store.tx() as conn:
+            conn.execute(
+                "UPDATE operations SET budget_status=?, updated_at=? WHERE operation_id=?",
+                (budget_status, self.clock(), operation_id))
+            conn.execute("UPDATE jobs SET stage='deliver', lease_until=? WHERE id=?",
+                         (self.clock() + self.lease_ttl, job["id"]))
+        return True
+
+    def _stage_deliver(self, job, op, ctx, plan) -> None:
+        op = self._operation_row(op["operation_id"])
+        operation_id = op["operation_id"]
+        try:
+            self.check_access(ctx, plan["action_id"])
+        except ApiError as exc:
+            with self.store.tx() as conn:
+                conn.execute(
+                    "UPDATE operations SET execution_status='succeeded', delivery_status='not_started',"
+                    " error_code=?, updated_at=? WHERE operation_id=?",
+                    (exc.code, self.clock(), operation_id))
+            self._close_job(job["id"])
+            return
+        result = self.delivery.send(ctx, op["reply_text"] or "", operation_id)
+        with self.store.tx() as conn:
+            if result.state == "unknown":
+                self._reconcile(conn, operation_id, "delivery", result.detail or "доставка неизвестна")
+            conn.execute(
                 "UPDATE operations SET execution_status='succeeded', delivery_status=?,"
-                " budget_status=?, error_code=NULL, reply_text=?, tokens_used=?, updated_at=? "
-                "WHERE operation_id=?",
-                (delivery.state, "settled" if budget_ok else "unknown", result.text, tokens,
-                 self.clock(), operation_id),
-            )
-            conn.execute("UPDATE jobs SET state='done', finished_at=? WHERE operation_id=?",
-                         (self.clock(), operation_id))
+                " error_code=NULL, updated_at=? WHERE operation_id=?",
+                (result.state, self.clock(), operation_id))
+            conn.execute("UPDATE jobs SET state='done', finished_at=?, lease_owner=NULL,"
+                         " lease_until=NULL WHERE id=?", (self.clock(), job["id"]))
+            # Подтверждение настроек — по факту успешного прогона, а не по тесту промпта.
+            conn.execute(
+                "UPDATE preferences SET applied_version=?, application_status='applied',"
+                " updated_at=? WHERE tenant=? AND agent=? AND telegram_id=? AND version=?",
+                (plan["preferences_version"], self.clock(), *ctx.owner_key,
+                 plan["preferences_version"]))
         self.hook("after_delivery")
 
-    def _finish_failed(self, operation_id: str, code: str, *, budget_unknown: bool) -> None:
+    def _close_job(self, job_id: int, state: str = "done") -> None:
+        with self.store.tx() as conn:
+            conn.execute(
+                "UPDATE jobs SET state=?, finished_at=?, lease_owner=NULL, lease_until=NULL"
+                " WHERE id=?", (state, self.clock(), job_id))
+
+    def _finish_failed(self, operation_id: str, code: str, *, budget_status: str,
+                       reconcile_kind: str | None = None, detail: str = "") -> None:
         with self.store.tx() as conn:
             conn.execute(
                 "UPDATE operations SET execution_status='failed', delivery_status='not_started',"
                 " budget_status=?, error_code=?, updated_at=? WHERE operation_id=?",
-                ("unknown" if budget_unknown else "released", code, self.clock(), operation_id),
-            )
-            conn.execute("UPDATE jobs SET state='done', finished_at=? WHERE operation_id=?",
-                         (self.clock(), operation_id))
+                (budget_status, code[:80], self.clock(), operation_id))
+            if reconcile_kind:
+                self._reconcile(conn, operation_id, reconcile_kind, detail or code)
 
     def _fail_job(self, operation_id: str, code: str) -> None:
         try:
-            with self.store.tx() as conn:
-                conn.execute(
-                    "UPDATE operations SET execution_status='failed', delivery_status='not_started',"
-                    " budget_status='unknown', error_code=?, updated_at=? WHERE operation_id=?",
-                    (code[:80], self.clock(), operation_id),
-                )
-                conn.execute("UPDATE jobs SET state='done', finished_at=? WHERE operation_id=?",
-                             (self.clock(), operation_id))
+            self._finish_failed(operation_id, code, budget_status="unknown",
+                                reconcile_kind="worker", detail=code)
         except ApiError:
             pass
 
@@ -1316,25 +1827,46 @@ class Service:
     def _janitor_loop(self) -> None:
         while not self._stop.wait(60):
             try:
+                self.recover()          # просроченные аренды могли остаться от прошлого процесса
                 self.cleanup()
-            except BaseException:  # noqa: BLE001
+            except BaseException:       # noqa: BLE001
                 pass
 
     def cleanup(self) -> dict[str, int]:
+        """Сроки хранения: сессии, одноразовые метки, планы, задания, операции."""
         now = self.clock()
-        removed = {}
+        old = now - self.retention_days * 86400
+        removed: dict[str, int] = {}
         with self.store.tx() as conn:
-            removed["sessions"] = conn.execute("DELETE FROM sessions WHERE expires_at<=?", (now,)).rowcount
+            removed["sessions"] = conn.execute(
+                "DELETE FROM sessions WHERE expires_at<=?", (now,)).rowcount
             removed["nonces"] = conn.execute(
-                "DELETE FROM auth_nonces WHERE created_at<?", (now - 86400,)
-            ).rowcount
+                "DELETE FROM auth_nonces WHERE created_at<?", (now - 86400,)).rowcount
             removed["plans"] = conn.execute(
-                "DELETE FROM plans WHERE expires_at<? AND status='open'", (now - 3600,)
-            ).rowcount
+                "DELETE FROM plans WHERE expires_at<? AND status='open'", (now - 3600,)).rowcount
             removed["jobs"] = conn.execute(
                 "DELETE FROM jobs WHERE state IN ('done','orphaned') AND finished_at<?",
-                (now - 7 * 86400,),
-            ).rowcount
+                (now - 7 * 86400,)).rowcount
+            # Терминальные операции и их ключи идемпотентности живут retention_days.
+            stale = conn.execute(
+                "SELECT operation_id FROM operations WHERE execution_status IN ('succeeded','failed')"
+                " AND updated_at<?", (old,)).fetchall()
+            ids = [row["operation_id"] for row in stale]
+            for operation_id in ids:
+                conn.execute("DELETE FROM operations WHERE operation_id=?", (operation_id,))
+                conn.execute("DELETE FROM jobs WHERE operation_id=?", (operation_id,))
+            if ids:
+                placeholders = ",".join("?" for _ in ids)
+                removed["operations"] = len(ids)
+                removed["idempotency"] = conn.execute(
+                    f"DELETE FROM idempotency WHERE operation_id IN ({placeholders})", tuple(ids)
+                ).rowcount
+                removed["plans_consumed"] = conn.execute(
+                    f"DELETE FROM plans WHERE plan_id NOT IN (SELECT plan_id FROM operations)"
+                    f" AND created_at<?", (old,)).rowcount
+            removed["reconcile"] = conn.execute(
+                "DELETE FROM reconcile WHERE resolved_at IS NOT NULL AND resolved_at<?",
+                (old,)).rowcount
         return removed
 
 

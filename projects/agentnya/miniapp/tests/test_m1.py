@@ -144,13 +144,17 @@ class RecordingDelivery(core.Delivery):
 
 
 class BrokenBudget(core.BudgetGateway):
+    """Шлюз, который всегда отвечает отказом или неизвестностью."""
+
     def __init__(self, exc: Exception | None = None):
         self.exc = exc
+        self.reserves: list[str] = []
 
-    def reserve(self, ctx, operation_id, turn_id, estimate):
+    def reserve(self, req):
+        self.reserves.append(req.turn_id)
         raise self.exc or core.BudgetUnavailable()
 
-    def settle(self, ctx, operation_id, turn_id, tokens):
+    def settle(self, req):
         raise self.exc or core.BudgetUnavailable()
 
     def release(self, ctx, operation_id, turn_id):
@@ -426,9 +430,14 @@ class B02AuthRejects(Base):
         return status, data
 
     def test_b02_bad_signature(self):
-        init = build_init_data(USER_A, TOKEN_A)[:-1] + ("0" if build_init_data(
-            USER_A, TOKEN_A)[-1] != "0" else "1")
-        status, data = self.session(init)
+        # Правим первый символ хеша, а не последний байт строки: иначе правка
+        # иногда совпадает с исходником (вероятность 1/16 на прогон — тест «мигал»).
+        init = build_init_data(USER_A, TOKEN_A)
+        head = init.rindex("hash=") + len("hash=")
+        original = init[head]
+        bad = init[:head] + ("0" if original.lower() != "0" else "1") + init[head + 1:]
+        self.assertNotEqual(bad, init)
+        status, data = self.session(bad)
         self.assertApiError(status, data, "AUTH_INVALID")
         self.assertEqual(len(self.h.store.all("SELECT * FROM sessions")), 0)
 
@@ -783,11 +792,18 @@ class B09BudgetUnavailable(Base):
     budget = BrokenBudget()
 
     def test_b09_gateway_down_fails_closed(self):
+        """Резерв — после durable приёма (R07): отказ приходит по операции, а не в ответе."""
         token = self.h.login()
         plan = self.h.preview(token)
         status, data = self.h.execute(token, plan["plan_id"])
-        self.assertApiError(status, data, "BUDGET_UNAVAILABLE")
-        self.assertEqual(len(self.h.store.all("SELECT * FROM operations")), 0)
+        self.assertEqual(status, 202, data)
+        op = self.h.wait_operation(token, data["operation_id"])
+        self.assertEqual(op["execution_status"], "failed")
+        self.assertEqual(op["error_code"], "BUDGET_UNAVAILABLE")
+        self.assertEqual(op["budget_status"], "not_reserved")
+        self.assertEqual(self.budget.reserves, [self.h.store.one(
+            "SELECT turn_id FROM operations WHERE operation_id=?", (data["operation_id"],))["turn_id"]])
+        self.assertEqual(len(self.h.store.all("SELECT * FROM ledger")), 0)
 
 
 # --- B10: доставка и неопределённость --------------------------------------
@@ -958,7 +974,7 @@ class B13Validation(Base):
         status, data, _ = self.h.request("POST", "/api/miniapp/v1/preferences",
                                          {"expected_version": 0, "style": "expert"},
                                          token=self.token)
-        self.assertEqual(status, 405, data)
+        self.assertApiError(status, data, "NOT_FOUND")   # 405 нет в enum контракта
         status, data, _ = self.h.request(
             "POST", "/api/miniapp/v1/session",
             raw=b"{not json", headers={"Content-Type": "application/json"})
@@ -1027,8 +1043,8 @@ class R02Recovery(Base):
                 (operation_id, TENANT_A, "Агентня", USER_A, BOT_A, int(USER_A),
                  plan["plan_id"], turn_id, now, now),
             )
-            conn.execute("INSERT INTO jobs(operation_id,state,attempts,created_at,started_at) "
-                         "VALUES(?,'running',1,?,?)", (operation_id, now, now))
+            conn.execute("INSERT INTO jobs(operation_id,state,attempts,created_at,started_at,stage) "
+                         "VALUES(?,'running',1,?,?,'execute')", (operation_id, now, now))
         self.h.restart()
         op = self.h.wait_operation(token, operation_id)
         self.assertEqual(op["execution_status"], "failed")
