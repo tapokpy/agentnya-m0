@@ -1,0 +1,11 @@
+[Unit]
+Description=Олимп: ежедневная резервная копия перед ночной рефлексией (03:00 МСК)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+RandomizedDelaySec=600
+Persistent=true
+Unit=agentnya-backup.service
+
+[Install]
+WantedBy=timers.target

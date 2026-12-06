@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Пульт Олимпа</title>
+<style>
+:root{
+  --bg:#0f1216;--card:#171c22;--card2:#1e252d;--line:#2a333d;--fg:#e8edf2;--dim:#93a1ae;
+  --ok:#3ecf8e;--warn:#e8b44a;--bad:#ef6461;--acc:#4d9ef7;--acc2:#7c5cff;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:rgba(15,18,22,.94);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line);padding:10px 12px 8px}
+h1{margin:0 0 8px;font-size:17px;letter-spacing:.2px;display:flex;align-items:center;gap:8px}
+.mode{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:2px 8px;font-weight:400}
+nav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:0 0 auto;background:var(--card);border:1px solid var(--line);color:var(--dim);
+  padding:8px 13px;border-radius:11px;font-size:14px}
+nav button.on{background:var(--acc);border-color:var(--acc);color:#06101c;font-weight:600}
+main{padding:10px 12px 80px;max-width:860px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:0 0 10px}
+.card h2{margin:0 0 2px;font-size:16px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.sub{color:var(--dim);font-size:13px}
+.pill{display:inline-block;font-size:12px;padding:2px 9px;border-radius:20px;border:1px solid var(--line);
+  color:var(--dim);white-space:nowrap}
+.pill.ok{color:var(--ok);border-color:rgba(62,207,142,.4);background:rgba(62,207,142,.1)}
+.pill.warn{color:var(--warn);border-color:rgba(232,180,74,.4);background:rgba(232,180,74,.1)}
+.pill.bad{color:var(--bad);border-color:rgba(239,100,97,.4);background:rgba(239,100,97,.1)}
+.pill.acc{color:var(--acc);border-color:rgba(77,158,247,.4);background:rgba(77,158,247,.1)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button.act{flex:1 1 auto;min-height:44px;padding:10px 12px;border-radius:11px;border:1px solid var(--line);
+  background:var(--card2);color:var(--fg);font-size:14px;font-weight:500}
+button.act.main{background:var(--acc);border-color:var(--acc);color:#06101c;font-weight:600}
+button.act.warnb{color:var(--warn);border-color:rgba(232,180,74,.5)}
+button.act.badb{color:var(--bad);border-color:rgba(239,100,97,.5)}
+button.act:disabled{opacity:.35;background:var(--card2);border-color:var(--line);color:var(--dim)}
+button.act:active{transform:scale(.985)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px;margin-top:8px}
+.kv b{color:var(--dim);font-weight:400}
+details{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}
+summary{color:var(--acc);font-size:13px;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px;table-layout:fixed}
+th,td{text-align:left;padding:4px 4px;border-bottom:1px solid var(--line);word-break:break-word;vertical-align:top}
+th{color:var(--dim);font-weight:500}
+input,textarea,select{width:100%;background:#0c1015;border:1px solid var(--line);color:var(--fg);
+  border-radius:10px;padding:10px;font:14px/1.4 inherit;margin-top:6px}
+label{display:block;font-size:12.5px;color:var(--dim);margin-top:10px}
+.toast{position:fixed;left:12px;right:12px;bottom:14px;background:#20262e;border:1px solid var(--line);
+  border-radius:12px;padding:10px 12px;font-size:13.5px;z-index:50;display:none;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.toast.show{display:block}
+.toast.bad{border-color:rgba(239,100,97,.6)}
+.sheet{position:fixed;inset:0;background:rgba(5,7,10,.72);display:none;align-items:flex-end;z-index:40}
+.sheet.show{display:flex}
+.sheet .inner{background:var(--card);border-radius:16px 16px 0 0;padding:14px;width:100%;max-height:86vh;overflow:auto}
+.hint{font-size:12.5px;color:var(--dim);margin-top:6px}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--dim);border-top-color:transparent;
+  border-radius:50%;animation:s .8s linear infinite;vertical-align:-2px}
+@keyframes s{to{transform:rotate(360deg)}}
+.empty{color:var(--dim);text-align:center;padding:18px 8px;font-size:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Пульт Олимпа <span class="mode" id="mode">…</span></h1>
+  <nav id="tabs">
+    <button data-t="kids" class="on">Дети</button>
+    <button data-t="rel">Выпуски</button>
+    <button data-t="issue">Обращения</button>
+    <button data-t="new">Собрать</button>
+  </nav>
+</header>
+<main id="view"></main>
+<div class="toast" id="toast"></div>
+<div class="sheet" id="sheet"><div class="inner" id="sheetBody"></div></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+let TAB = 'kids', RELS = [], MODE = 'demo', KIDS = [], RUN = null, POLL = null;
+
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// на сервере время в UTC; строка может быть наивной — тогда считаем её UTC
+const parseTs = ts => { let s = String(ts).replace(' ', 'T');
+  if (!/(Z|[+-]\d{2}:?\d{2})$/.test(s)) s += 'Z';
+  return new Date(s); };
+const fmt = ts => { if (!ts) return ''; const d = parseTs(ts);
+  return d.toLocaleString('ru-RU', {timeZone: 'Europe/Minsk', day: '2-digit', month: '2-digit',
+    hour: '2-digit', minute: '2-digit'}); };
+const ago = ts => { if (!ts) return ''; const d = parseTs(ts);
+  const m = Math.round((Date.now() - d.getTime()) / 60000);
+  if (m < 1) return 'только что'; if (m < 60) return m + ' мин назад';
+  const h = Math.round(m / 60); if (h < 24) return h + ' ч назад'; return Math.round(h / 24) + ' дн назад'; };
+
+function toast(text, bad) {
+  const t = $('#toast'); t.textContent = text; t.className = 'toast show' + (bad ? ' bad' : '');
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = 'toast', 4200);
+}
+
+let TOK = '';
+try { if (location.hash.startsWith('#token=')) { TOK = decodeURIComponent(location.hash.slice(7));
+  sessionStorage.setItem('pult_token', TOK); history.replaceState(null, '', location.pathname); } }
+catch (e) { /* приватный режим — работаем через прокси */ }
+TOK = TOK || sessionStorage.getItem('pult_token') || '';
+
+async function api(path, method = 'GET', body) {
+  const opt = {method, credentials: 'include', cache: 'no-store'};
+  if (body !== undefined) { opt.headers = {'Content-Type': 'application/json'}; opt.body = JSON.stringify(body); }
+  if (TOK) { opt.headers = Object.assign({}, opt.headers, {'X-Hermes-Sidecar-Token': TOK}); }
+  const r = await fetch(path, opt);
+  let data = {};
+  try { data = await r.json(); } catch (e) { data = {error: 'ответ не JSON'}; }
+  if (!r.ok) throw new Error(data.error || ('код ' + r.status));
+  return data;
+}
+
+const STATE = {
+  installed: ['ok', 'установлен'], pending: ['warn', 'в очереди'], waiting_busy: ['warn', 'ждёт задачи'],
+  precheck: ['acc', 'проверка'], installing: ['acc', 'ставится'], verifying: ['acc', 'сверка'],
+  error: ['bad', 'ошибка'], needs_connection: ['warn', 'нужно подключение'],
+  conflict: ['bad', 'конфликт'], rolled_back: ['warn', 'откатан'], cancelled: ['', 'отменён'],
+  done: ['ok', 'готово'], partial: ['warn', 'частично'], failed: ['bad', 'сбой'],
+  running: ['acc', 'идёт'], stopped: ['', 'остановлен'], draft: ['', 'черновик'],
+  checked: ['acc', 'проверен'], ready: ['ok', 'готов'], blocked: ['bad', 'заблокирован'],
+  new: ['acc', 'новое'], triage: ['warn', 'разбираем'], fixed_waiting: ['warn', 'ждёт проверки'],
+  closed: ['ok', 'закрыто'], confirmed: ['ok', 'доставлено'], unknown: ['warn', 'исход неизвестен'],
+  not_required: ['', 'не нужно'], sending: ['acc', 'отправляется'],
+};
+const pill = st => { const [c, t] = STATE[st] || ['', st || '—'];
+  return `<span class="pill ${c}">${esc(t)}</span>`; };
+const AVAIL = {
+  ok: ['ok', 'доступен'], busy: ['warn', 'занят задачей'],
+  paused: ['', 'приостановлен'], down: ['bad', 'недоступен'],
+  unknown: ['warn', 'данных мало'],
+};
+const avail = k => { const key = k.paused ? 'paused' : (k.available === false ? 'down'
+    : k.available === true ? (k.busy ? 'busy' : 'ok') : 'unknown');
+  const [c, t] = AVAIL[key]; return `<span class="pill ${c}">${t}</span>`; };
+
+/* ------------------------------------------------------------------ Дети */
+async function loadKids() {
+  const d = await api('children'); MODE = d.mode; KIDS = d.children || [];
+  $('#mode').textContent = MODE === 'ssh' ? 'живой сервер' : 'демо-режим';
+  if (TAB !== 'kids') return;
+  $('#view').innerHTML = KIDS.length ? KIDS.map(kidCard).join('') :
+    '<div class="empty">Детей в панели пока нет</div>';
+}
+
+function kidCard(k) {
+  const sk = k.skills.length
+    ? k.skills.map(s => `<div class="sub">${esc(s.skill_id)} · ${esc(s.version || '—')}${s.release_id ? ' · ' + esc(s.release_id.slice(4, 10)) : ''}</div>`).join('')
+    : '<div class="sub">навыков из пульта нет</div>';
+  const upd = k.updates.length
+    ? `<div class="hint">доступно обновление: ${k.updates.map(u => esc(u.skill_id) + ' ' + esc(u.from || '') + '→' + esc(u.to)).join(', ')}</div>` : '';
+  const lastOp = k.last_op ? `${esc(k.last_op.kind || 'операция')} · ${pill(k.last_op.state || k.last_op[3])} · ${ago(k.last_op.updated_at)}` : 'операций не было';
+  return `<div class="card">
+    <h2>${esc(k.name)} ${avail(k)}</h2>
+    <div class="sub">@${esc(k.slug)} · id ${esc(k.id)} · проверено ${fmt(k.checked_at)}</div>
+    ${k.reason ? `<div class="hint">${esc(k.reason)}</div>` : ''}
+    ${k.probe_mode === 'demo' ? '<div class="hint">демо-режим: доступность по контейнеру, навыки ставятся на локальную площадку</div>' : ''}
+    <div class="kv">
+      <b>движок</b><span>${esc(k.engine || '—')}</span>
+      <b>место</b><span>${k.free_mb ? k.free_mb + ' МБ' : '—'}</span>
+      <b>последнее</b><span>${lastOp}</span>
+      <b>обращения</b><span>${k.issues_open ? '<b style="color:var(--warn)">' + k.issues_open + ' открыто</b>' : 'нет'}</span>
+    </div>
+    <details><summary>Возможности и версии</summary>${sk}${upd}
+      <div class="hint">Пробный статус снимается владельцем после проверки.</div></details>
+    <div class="row">
+      <button class="act" data-a="more" data-id="${esc(k.id)}">Подробнее</button>
+      <button class="act main" data-a="upd" data-id="${esc(k.id)}" ${k.updates.length ? '' : 'disabled'}>Обновить</button>
+      <button class="act warnb" data-a="pause" data-id="${esc(k.id)}">Приостановить</button>
+    </div>
+  </div>`;
+}
+
+/* ------------------------------------------------------------------ Выпуски */
+async function loadRels() {
+  const d = await api('releases'); MODE = d.mode; RELS = d.releases || [];
+  $('#mode').textContent = MODE === 'ssh' ? 'живой сервер' : 'демо-режим';
+  if (TAB !== 'rel') return;
+  $('#view').innerHTML = (RELS.length ? RELS.map(relCard).join('') : '<div class="empty">Выпусков пока нет</div>');
+}
+
+function relCard(r) {
+  return `<div class="card">
+    <h2>${esc(r.title)} ${pill(r.state)}</h2>
+    <div class="sub">${esc(r.skill_id)} · v${esc(r.version)}${r.experimental ? ' · пробный' : ''}</div>
+    <div class="sub">${esc(r.summary || '')}</div>
+    <div class="kv">
+      <b>собран</b><span>${fmt(r.created_at)}</span>
+      <b>установок</b><span>${r.installed_count}</span>
+      <b>объявления</b><span>${r.pending_announcements ? '<b style="color:var(--warn)">' + r.pending_announcements + ' в очереди</b>' : 'нет'}</span>
+    </div>
+    <div class="row">
+      <button class="act main" data-a="openrel" data-id="${esc(r.release_id)}">Открыть</button>
+      ${r.state === 'draft' ? `<button class="act" data-a="approve" data-id="${esc(r.release_id)}">Проверить</button>` : ''}
+    </div>
+  </div>`;
+}
+
+/* ------------------------------------------------------------------ Карточка выпуска */
+async function openRel(id) {
+  const d = await api('releases/' + id);
+  const r = d.release;
+  const skills = r.files.map(f => `<tr><td>${esc(f.path)}</td><td>${f.size} Б</td></tr>`).join('');
+  const kids = KIDS.length ? KIDS : (await api('children')).children;
+  const runs = d.runs.map(x => `<div class="sub">${fmt(x.started_at)} · ${esc(x.kind)} ${pill(x.state)}
+     ${Object.entries(x.counts || {}).map(([k, v]) => esc(k) + ':' + v).join(' · ')}</div>`).join('') ||
+    '<div class="sub">запусков не было</div>';
+  const ann = d.announcements.map(a => `<div class="sub">${esc(a.child_id)} · ${pill(a.state)}
+     ${a.message_id ? '· ' + esc(a.message_id) : ''} ${a.error ? '· ' + esc(a.error) : ''}</div>`).join('') ||
+    '<div class="sub">объявлений нет</div>';
+  const jr = d.journal.slice(0, 12).map(j => `<tr><td>${fmt(j.ts)}</td><td>${esc(j.step)}</td>
+     <td>${esc(j.outcome)}${j.reason ? '<br><span class="sub">' + esc(j.reason) + '</span>' : ''}</td></tr>`).join('');
+
+  $('#sheetBody').innerHTML = `<h2 style="margin:0 0 4px">${esc(r.title)} ${pill(r.state)}</h2>
+    <div class="sub">${esc(r.release_id)}</div>
+    <div class="kv"><b>версия</b><span>${esc(r.version)}</span>
+      <b>собран</b><span>${fmt(r.created_at)}</span>
+      <b>автор</b><span>${esc(r.created_by)}</span>
+      ${r.prev_release_id ? `<b>откат на</b><span>${esc(r.prev_release_id)}</span>` : ''}</div>
+    ${r.changelog ? `<div class="hint">${esc(r.changelog)}</div>` : ''}
+    <details><summary>Состав пакета (${r.files.length})</summary><table><tr><th>файл</th><th>размер</th></tr>${skills}</table></details>
+    <details><summary>Проверки и объявление</summary>
+      <div class="hint">${((r.manifest || {}).checks || []).length ? 'проверок: ' + (r.manifest.checks || []).length : 'без проверок'}</div>
+      <div class="hint">Анонс: ${esc(((r.manifest || {}).announcement || {}).text || '—')}</div>
+      <div class="hint">Подключения: ${esc(((r.manifest || {}).required_connections || []).join(', ') || 'не нужны')}</div></details>
+    <div style="margin-top:10px"><b style="font-size:13px">Получатели</b>
+      ${kids.map(k => `<label style="display:flex;gap:8px;align-items:center;font-size:14px;color:var(--fg)">
+        <input type="checkbox" value="${esc(k.id)}" style="width:20px;height:20px;margin:0" ${k.available ? '' : ''}>
+        ${esc(k.name)} <span class="sub">@${esc(k.slug)}</span></label>`).join('')}
+    </div>
+    <div class="row">
+      <button class="act main" data-a="install" data-id="${esc(r.release_id)}">Установить выбранным</button>
+      ${r.prev_release_id ? `<button class="act warnb" data-a="rollback" data-id="${esc(r.release_id)}">Откатить выбранным</button>` : ''}
+    </div>
+    <div class="row">
+      <button class="act" data-a="announce" data-id="${esc(r.release_id)}">Отправить объявление</button>
+      ${r.state === 'draft' ? `<button class="act" data-a="approve" data-id="${esc(r.release_id)}">Проверить</button>` : ''}
+    </div>
+    <details><summary>Запуски</summary>${runs}</details>
+    <details><summary>Объявления</summary>${ann}</details>
+    <details><summary>Журнал</summary><table>${jr}</table></details>
+    <div class="row"><button class="act" data-a="close">Закрыть</button></div>`;
+  $('#sheet').classList.add('show');
+}
+
+/* ------------------------------------------------------------------ Запуск */
+async function openRun(runId) {
+  const r = await api('runs/' + runId);
+  RUN = r;
+  const rows = r.recipients.map(x => `<tr>
+     <td style="width:44%">${esc(x.child_name || x.child_id)}<br>
+       <span class="sub">${esc(x.step || '')} ${esc(x.new_version || '')}</span></td>
+     <td style="width:30%">${pill(x.state)}</td>
+     <td>${esc(x.error || '')}</td></tr>`).join('');
+  const live = r.state === 'running';
+  $('#sheetBody').innerHTML = `<h2 style="margin:0 0 4px">Запуск ${pill(r.state)}</h2>
+    <div class="sub">${esc(r.kind)} · ${fmt(r.started_at)} · ${esc(r.actor)}</div>
+    <table><tr><th>ребёнок</th><th>состояние</th><th>проблема</th></tr>${rows}</table>
+    ${r.note ? `<div class="hint">${esc(r.note)}</div>` : ''}
+    <div class="row">
+      ${live ? `<button class="act warnb" data-a="stoprun" data-id="${esc(r.run_id)}">Остановить</button>` : ''}
+      <button class="act" data-a="retryrun" data-id="${esc(r.run_id)}">Повторить неудачные</button>
+      <button class="act" data-a="close">Закрыть</button>
+    </div>
+    <div class="hint">${live ? '<span class="spin"></span> обновляется каждые 3 с' : 'запуск завершён'}</div>`;
+  $('#sheet').classList.add('show');
+  clearInterval(POLL);
+  if (live) POLL = setInterval(async () => {
+    if (!$('#sheet').classList.contains('show')) { clearInterval(POLL); return; }
+    try { await openRun(runId); } catch (e) { clearInterval(POLL); }
+  }, 3000);
+}
+
+/* ------------------------------------------------------------------ Обращения */
+async function loadIssues() {
+  const d = await api('issues');
+  if (TAB !== 'issue') return;
+  const list = d.issues || [];
+  $('#view').innerHTML = list.length ? list.map(i => `<div class="card">
+      <h2>#${i.id} ${pill(i.status)}</h2>
+      <div class="sub">${esc(i.child_id)} · ${fmt(i.created_at)} · ${esc(i.category || '')}</div>
+      <div class="sub">${esc((i.body || '').slice(0, 300))}</div>
+      ${i.release_id ? `<div class="hint">связан с ${esc(i.release_id)}</div>` : ''}
+      <div class="row">
+        <button class="act" data-a="triage" data-id="${i.id}">Разбираем</button>
+        <button class="act" data-a="fixed" data-id="${i.id}">Исправлено</button>
+        <button class="act" data-a="closed" data-id="${i.id}">Закрыть</button>
+      </div></div>`).join('') : '<div class="empty">Обращений нет</div>';
+}
+
+/* ------------------------------------------------------------------ Сборка */
+function buildForm() {
+  $('#view').innerHTML = `<div class="card">
+    <h2>Собрать навык</h2>
+    <div class="sub">Берутся только файлы навыка: SKILL.md и references. Память, ключи и расписания не попадают.</div>
+    <label>ID навыка (латиницей)</label><input id="f_skill" placeholder="napominalka" autocomplete="off">
+    <label>Версия</label><input id="f_ver" value="1.0.0" autocomplete="off">
+    <label>Название</label><input id="f_title" placeholder="Напоминалка" autocomplete="off">
+    <label>Польза одной строкой</label><input id="f_sum" placeholder="напоминает о встречах" autocomplete="off">
+    <label>Что изменилось</label><textarea id="f_chg" rows="2" placeholder="первая версия"></textarea>
+    <label>Текст объявления детям (можно пустым)</label>
+    <textarea id="f_ann" rows="3" placeholder="Теперь я умею напоминать. Пришлите «напомни в 10» — получите напоминание."></textarea>
+    <div class="row"><button class="act main" id="f_go">Подготовить черновик</button></div>
+    <div class="hint">Черновик не публикуется: установка — отдельной кнопкой на карточке выпуска.</div>
+  </div>`;
+  $('#f_go').onclick = async () => {
+    const skill = $('#f_skill').value.trim();
+    if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(skill)) return toast('ID навыка: a-z, 0-9, дефис', true);
+    try {
+      $('#f_go').disabled = true;
+      const r = await api('releases/build', 'POST', {
+        skill_id: skill, version: $('#f_ver').value.trim(), title: $('#f_title').value.trim(),
+        summary: $('#f_sum').value.trim(), changelog: $('#f_chg').value.trim(),
+        announcement: {type: 'new', text: $('#f_ann').value.trim(), mode: 'on'},
+      });
+      if (r.state === 'blocked') toast('Заблокировано: ' + (r.notes || 'секреты'), true);
+      else toast('Черновик готов: ' + r.release_id);
+      await loadRels();
+      await openRel(r.release_id);
+    } catch (e) { toast(e.message, true); }
+    finally { const b = $('#f_go'); if (b) b.disabled = false; }
+  };
+}
+
+/* ------------------------------------------------------------------ Действия */
+async function doAction(el) {
+  const a = el.dataset.a, id = el.dataset.id;
+  try {
+    if (a === 'more') {
+      const k = KIDS.find(x => x.id === id);
+      $('#sheetBody').innerHTML = `<h2>${esc(k.name)}</h2>
+        <div class="kv"><b>slug</b><span>${esc(k.slug)}</span><b>Движок</b><span>${esc(k.engine || '—')}</span>
+        <b>Контейнер</b><span>${esc(k.container || '—')}</span><b>Свободно</b><span>${k.free_mb || 0} МБ</span>
+        <b>Проверка</b><span>${fmt(k.checked_at)}</span></div>
+        <div class="hint">${esc(k.reason || 'Отвечает нормально')}</div>
+        <div class="hint">Навыки: ${(k.skills || []).map(s => esc(s.skill_id) + ' ' + esc(s.version || '')).join(', ') || 'нет'}</div>
+        <div class="row"><button class="act" data-a="close">Закрыть</button></div>`;
+      $('#sheet').classList.add('show');
+    } else if (a === 'pause') {
+      await api('agents/' + id + '/stop', 'POST', {note: 'из пульта'});
+      toast('Приостановлен'); await loadKids();
+    } else if (a === 'upd') {
+      const k = KIDS.find(x => x.id === id);
+      const u = k.updates[0];
+      const rel = RELS.find(r => r.skill_id === u.skill_id && r.version === u.to) ||
+        (await api('releases')).releases.find(r => r.skill_id === u.skill_id && r.version === u.to);
+      if (!rel) return toast('Выпуск не найден', true);
+      await confirmInstall(rel.release_id, [id]);
+    } else if (a === 'openrel') {
+      await openRel(id);
+    } else if (a === 'approve') {
+      await api('releases/' + id + '/approve', 'POST', {});
+      toast('Проверен владельцем'); await loadRels(); await openRel(id);
+    } else if (a === 'install') {
+      const kids = [...$('#sheetBody').querySelectorAll('input[type=checkbox]:checked')].map(x => x.value);
+      if (!kids.length) return toast('Отметьте детей', true);
+      await confirmInstall(id, kids);
+    } else if (a === 'rollback') {
+      const kids = [...$('#sheetBody').querySelectorAll('input[type=checkbox]:checked')].map(x => x.value);
+      if (!kids.length) return toast('Отметьте детей', true);
+      const r = await api('releases/' + id + '/rollback', 'POST', {children: kids});
+      toast('Откат начат'); await openRun(r.run_id);
+    } else if (a === 'announce') {
+      const r = await api('announcements/send', 'POST', {release_id: id});
+      toast(r.sent.length ? 'Объявлений отправлено: ' + r.sent.length : 'Нечего отправлять');
+      await openRel(id);
+    } else if (a === 'stoprun') {
+      await api('runs/' + id + '/stop', 'POST', {});
+      toast('Распространение остановлено'); await openRun(id);
+    } else if (a === 'retryrun') {
+      await api('runs/' + id + '/retry', 'POST', {});
+      toast('Повтор по неудачным'); await openRun(id);
+    } else if (a === 'triage' || a === 'fixed' || a === 'closed') {
+      const st = a === 'triage' ? 'triage' : a === 'fixed' ? 'fixed_waiting' : 'closed';
+      await api('issues/' + id + '/status', 'POST', {status: st, ask_verify: st === 'fixed_waiting'});
+      toast('Обращение обновлено'); await loadIssues();
+    } else if (a === 'close') {
+      $('#sheet').classList.remove('show'); clearInterval(POLL);
+    }
+  } catch (e) { toast(e.message, true); }
+}
+
+async function confirmInstall(relId, kids) {
+  const d = await api('releases/' + relId);
+  const r = d.release;
+  const ann = ((r.manifest || {}).announcement || {}).text || 'без объявления';
+  const names = kids.map(k => (KIDS.find(x => x.id === k) || {}).name || k).join(', ');
+  $('#sheetBody').innerHTML = `<h2>Подтвердите установку</h2>
+    <div class="kv"><b>Выпуск</b><span>${esc(r.title)} v${esc(r.version)}</span>
+      <b>ID</b><span>${esc(r.release_id)}</span>
+      <b>Получатели</b><span>${esc(names)}</span>
+      <b>Анонс</b><span>${esc(ann)}</span></div>
+    <div class="hint">После установки у выбранного ребёнка идёт техническая проверка, объявление — отдельным шагом.</div>
+    <div class="row"><button class="act" data-a="close">Отмена</button>
+      <button class="act main" id="okInstall">Установить</button></div>`;
+  $('#sheet').classList.add('show');
+  $('#okInstall').onclick = async () => {
+    try {
+      const run = await api('releases/' + relId + '/install', 'POST', {children: kids});
+      await openRun(run.run_id);
+    } catch (e) { toast(e.message, true); }
+  };
+}
+
+/* ------------------------------------------------------------------ Навигация */
+function show(t) {
+  TAB = t;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('#sheet').classList.remove('show'); clearInterval(POLL);
+  $('#view').innerHTML = '<div class="empty"><span class="spin"></span></div>';
+  if (t === 'kids') loadKids().catch(e => toast(e.message, true));
+  if (t === 'rel') loadRels().catch(e => toast(e.message, true));
+  if (t === 'issue') loadIssues().catch(e => toast(e.message, true));
+  if (t === 'new') buildForm();
+}
+
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.t); });
+document.addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (a) doAction(a); });
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') { $('#sheet').classList.remove('show'); clearInterval(POLL); } });
+
+(async () => {
+  try { const d = await api('children'); KIDS = d.children; MODE = d.mode; } catch (e) { /* покажем ниже */ }
+  try { await loadKids(); } catch (e) { $('#view').innerHTML = `<div class="card"><h2>Пульт закрыт</h2>
+    <div class="sub">${esc(e.message)}</div><div class="hint">Откройте страницу через кабинет: она сама подставит доступ.</div></div>`; }
+  setInterval(() => { if (TAB === 'kids' && !$('#sheet').classList.contains('show')) loadKids().catch(() => {}); }, 20000);
+})();
+</script>
+</body>
+</html>

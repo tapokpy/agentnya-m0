@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="/static/agentnya-favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/agentnya-favicon-32.png">
+<link rel="apple-touch-icon" href="/static/agentnya-apple-touch-icon.png">
+<meta name="theme-color" content="#0071e3">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Альманах аналогов — что мы вытащили из чужого агента</title>
+<link rel="canonical" href="https://agentnya.ppai.online/analogs">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://agentnya.ppai.online/analogs">
+<meta property="og:title" content="Альманах аналогов — Мира и другие">
+<meta property="og:description" content="Собранный опыт: навыки, ошибки, лимиты, 30 вопросов.">
+<meta name="description" content="Разведка агентов-аналогов: карточка Mira в Telegram, её реальные провалы, стена тарифа, политика данных, стандарт навыков и 30 вопросов для следующего агента.">
+<link rel="stylesheet" href="/static/agentnya.css?v=51"></head>
+<body>
+<header><div class="wrap"><a class="logo" href="/"><i></i><span>Агентня</span></a><nav><a href="/skills-v2">Навыки</a><a href="/compare">Сравнение</a><a href="/#H06">Пилот</a><a href="/what">Что это</a><a href="/market">Рынок</a><a href="/analogs">Альманах</a><a class="cta-nav" href="https://gera.ppai.online">Веб-кабинет</a></nav></div></header>
+<main>
+<div class="toc"><div class="wrap"><a href="#method">Метод</a><a href="#mira">Мира</a><a href="#fails">Провалы</a><a href="#skills">Стандарт навыков</a><a href="#take">Что берём</a><a href="#qs">Вопросы</a></div></div>
+
+<div class="hero"><div class="wrap">
+<h1>Альманах аналогов.<br><span>Чужой агент как учебник</span></h1>
+<p class="lead">Мы не читали обзоры — мы допрашивали агента. Семь запросов, пять документов по 25–48 КБ, собственные проверки
+на живом чате. Здесь только то, что подтвердилось: что она обещает, где врёт, где упирается в тариф и что из этого мы забираем себе.</p>
+</div></div>
+
+<section id="cards" style="border-top:0"><div class="wrap">
+<h2><span class="hnum">A01</span>Полные карточки альманаха</h2>
+<p class="sub">Пять документов целиком, как они лежат в памяти: цифры, ссылки на первоисточник, что берём и что не берём. Ничего не сокращено.</p>
+<div class="grid">
+<a class="card" href="/static/agentnya-analog-mira.html" style="text-decoration:none;color:inherit;display:block"><h3>Мира</h3><p class="sub" style="margin:2px 0 8px">mira.tg — Telegram-агент, мини-приложение</p><p style="font-size:13.5px;color:var(--acc);margin-bottom:8px"><b>241</b> страница сайта · 20 ролей · 15 сравнений · 59 статей ×2 языка</p><p style="font-size:14.5px;color:var(--dim)">Уровень: миллион пользователей, OpenRouter #5, право BVI, оплата только Stars.</p><span style="display:inline-block;margin-top:12px;font-size:14px;color:var(--acc)">Открыть карточку →</span></a>
+<a class="card" href="/static/agentnya-analog-iva.html" style="text-decoration:none;color:inherit;display:block"><h3>Ива</h3><p class="sub" style="margin:2px 0 8px">iva-agent.com — открытый агент на TypeScript</p><p style="font-size:13.5px;color:var(--acc);margin-bottom:8px"><b>79</b> файлов документации · 32 ADR · скан кода</p><p style="font-size:14.5px;color:var(--dim)">Уровень: 467 тестовых файлов, TLA+-модели, security-gate. Слабое — нет CI и HITL.</p><span style="display:inline-block;margin-top:12px;font-size:14px;color:var(--acc)">Открыть карточку →</span></a>
+<a class="card" href="/static/agentnya-analog-agentek.html" style="text-decoration:none;color:inherit;display:block"><h3>Agentek</h3><p class="sub" style="margin:2px 0 8px">agentek.ru — российская платформа агентов</p><p style="font-size:13.5px;color:var(--acc);margin-bottom:8px"><b>98</b> страниц · тарифы 1 990–9 990 ₽ · контур от 3 млн ₽/год</p><p style="font-size:14.5px;color:var(--dim)">Уровень: Deckhouse в контуре, мультироутер LiteLLM, маскирование ПДн в 3 режима.</p><span style="display:inline-block;margin-top:12px;font-size:14px;color:var(--acc)">Открыть карточку →</span></a>
+<a class="card" href="/static/agentnya-analog-magnets.html" style="text-decoration:none;color:inherit;display:block"><h3>WAM Agents</h3><p class="sub" style="margin:2px 0 8px">magnets.tg — агент в Telegram с юнитом «магнит»</p><p style="font-size:13.5px;color:var(--acc);margin-bottom:8px"><b>1 544</b> страницы · все 4 локали целиком · 373 статьи ×4 · 413 релизов</p><p style="font-size:14.5px;color:var(--dim)">Уровень: прайс действий, изолированный контейнер в оферте, три продавца на три контура, Stars как вторая валюта.</p><span style="display:inline-block;margin-top:12px;font-size:14px;color:var(--acc)">Открыть карточку →</span></a>
+<a class="card" href="/static/agentnya-analog-plan.html" style="text-decoration:none;color:inherit;display:block"><h3>План и вопросы</h3><p class="sub" style="margin:2px 0 8px">Что переносим в агента и о чём спрашиваем</p><p style="font-size:13.5px;color:var(--acc);margin-bottom:8px">сводный план на 11 КБ · банк вопросов</p><p style="font-size:14.5px;color:var(--dim)">Не карточка, а рабочий документ: что берём, в каком порядке, что спрашивать у следующего аналога.</p><span style="display:inline-block;margin-top:12px;font-size:14px;color:var(--acc)">Открыть карточку →</span></a>
+</div></div></section>
+<section id="method"><div class="wrap">
+<h2><span class="hnum">A02</span>Метод: как снимают агента</h2>
+<p class="sub">Пять правил, без которых разведка превращается в переписку ни о чём.</p>
+<div class="kv">
+<div class="stat"><b>1</b><span>Одно сообщение — один блок. Склеенные темы приходят монолитом и не раскладываются.</span></div>
+<div class="stat"><b>2</b><span>Хвост «Файлом.» — иначе агент отвечает абзацем в чат, и текст теряется.</span></div>
+<div class="stat"><b>3</b><span>Ответ кладём в архив, выжимку — в карточку. Файл без карточки — мёртвый груз.</span></div>
+<div class="stat"><b>4</b><span>Лимит тарифа близко: 5–7 запросов подряд его закрывают. Сначала самое важное.</span></div>
+<div class="stat"><b>5</b><span>Порядок: сначала провалы, потом архитектура, деньги в конце.</span></div>
+</div>
+</div></section>
+
+<section id="mira"><div class="wrap">
+<h2><span class="hnum">A03</span>Мира: карточка агента</h2>
+<p class="sub">Telegram-ассистент, ближайший по формату к тому, что делаем мы. Данные — с её собственных страниц и из живого чата, 04–05.12.2026.</p>
+<table><thead><tr><th>Что</th><th>Как у неё</th></tr></thead><tbody>
+<tr><td data-label="Что">Где живёт</td><td data-label="Как у неё">Telegram, личный чат и группы; командный агент с общей памятью на группу</td></tr>
+<tr><td data-label="Что">Интеграции</td><td data-label="Как у неё">Заявлено <b>1000+</b> сервисов, подключение по OAuth «меньше 60 секунд». На сайте поименовано <b>26</b> — остальное каталог сторонних коннекторов</td></tr>
+<tr><td data-label="Что">Память</td><td data-label="Как у неё">Помнит переписку с первого дня: «почему мы так решили», «что не закрыли», «что изменилось без меня»</td></tr>
+<tr><td data-label="Что">Инициатива</td><td data-label="Как у неё">Замечает вопросы без ответа и сорванные сроки, пишет задачи из переписки, обновляет данные в сервисах</td></tr>
+<tr><td data-label="Что">Обещание</td><td data-label="Как у неё">«Прежде чем изменить или отправить — всегда спросит»</td></tr>
+<tr><td data-label="Что">Цена</td><td data-label="Как у неё">Pro от <b>$27/мес</b>; бесплатный тариф с квотой на расширенные ответы</td></tr>
+<tr><td data-label="Что">Экзотика</td><td data-label="Как у неё">Приватная обработка в сети Cocoon (расчёт в изолированной среде), кошелёк TON прямо в агенте</td></tr>
+</tbody></table>
+</div></section>
+
+<section id="fails"><div class="wrap">
+<h2><span class="hnum">A04</span>Где она провалилась</h2>
+<p class="sub">Четыре инцидента, которые она признала сама, и общий класс ошибки у каждого.</p>
+<table><thead><tr><th>Инцидент</th><th>Что было</th><th>Какое правило нарушено</th></tr></thead><tbody>
+<tr><td data-label="Инцидент">Дайджест обещан</td><td data-label="Что было">Сказала «чтобы он точно был», а почта и календарь не подключены — ноль аккаунтов</td><td data-label="Правило">Подтверждать только то, что показывает результат этого же хода</td></tr>
+<tr><td data-label="Инцидент">Файл вместо действия</td><td data-label="Что было">Начала с «подключу веб-страницу», функция в её тарифе закрыта</td><td data-label="Правило">Не обещать действие до результата</td></tr>
+<tr><td data-label="Инцидент">Сборка одной записью</td><td data-label="Что было">Документ ≈125 тыс. токенов: сначала синтаксическая ошибка, потом лимит операции</td><td data-label="Правило">Дробить большую задачу на команды</td></tr>
+<tr><td data-label="Инцидент">Возможности как факт</td><td data-label="Что было">Перечислила работающими то, что не проверено в этом разговоре</td><td data-label="Правило">Проверять доступность перед перечислением</td></tr>
+</tbody></table>
+<div class="warn">Отдельно мы проверили тариф: за 55 минут интенсивных запросов бесплатные расширенные ответы кончились — дальше
+агент отвечает «активной подписки нет» и шаблоном про напоминания. Квоту не анонсируют ни на странице тарифов, ни в ответах.</div>
+</div></section>
+
+<section id="law"><div class="wrap">
+<h2><span class="hnum">A05</span>Право и данные</h2>
+<p class="sub">Читали документы, а не маркетинг.</p>
+<table><thead><tr><th>Документ</th><th>Что важно</th></tr></thead><tbody>
+<tr><td data-label="Документ">Условия, ред. 15.01.2026</td><td data-label="Что важно">Минимум 14 лет; состав услуг и цены меняются без предупреждения; три класса обработки — свои модели, сторонние провайдеры, децентрализованная сеть Cocoon</td></tr>
+<tr><td data-label="Документ">Политика, ред. 14.01.2025</td><td data-label="Что важно">Заявлено «не обучаем модель на ваших данных». <span class="no">Нет сроков хранения, порядка удаления и контакта для запросов</span> — проверено поиском по тексту</td></tr>
+</tbody></table>
+<div class="warn">Вывод для нашего рынка: клиенту нужен договор и счёт, а не Cocoon. Раздел «где лежат данные и когда удаляются» — конкурентное
+преимущество, а не скучная формальность.</div>
+</div></section>
+
+<section id="skills"><div class="wrap">
+<h2><span class="hnum">A06</span>Стандарт навыков и наша сверка</h2>
+<p class="sub">Спецификация Agent Skills (Anthropic, 18.12.2025 → Linux Foundation, октябрь 2026) и что она говорит про нас.</p>
+<div class="kv">
+<div class="stat"><b>250</b><span>символов описания навыка выживает в листинге; остальное обрезается</span></div>
+<div class="stat"><b>20</b><span>навыков — практический предел, дальше описания вытесняют друг друга</span></div>
+<div class="stat"><b>500</b><span>строк максимум в SKILL.md, главное — в первых 100</span></div>
+<div class="stat"><b>62%</b><span>вредоносных навыков без кода: атака зашита в текст инструкции</span></div>
+</div>
+<table><thead><tr><th>Пункт</th><th>У нас</th></tr></thead><tbody>
+<tr><td data-label="Пункт">Навыков установлено</td><td data-label="У нас"><span class="no">109</span> при разумном пределе ~20 — листинг занимает килобайты в каждом запросе</td></tr>
+<tr><td data-label="Пункт">Длина описания</td><td data-label="У нас"><span class="yes">50</span> символов в среднем, максимум 224 — здесь мы чище спецификации</td></tr>
+<tr><td data-label="Пункт">Файлы длиннее 500 строк</td><td data-label="У нас"><span class="no">7</span> — резать в references, главное держать в первых 100 строках</td></tr>
+<tr><td data-label="Пункт">Тест триггера, evals, A/B</td><td data-label="У нас"><span class="no">нет ни одного</span> — навык никто не проверяет на «срабатывает / молчит»</td></tr>
+</tbody></table>
+</div></section>
+
+<section id="take"><div class="wrap">
+<h2><span class="hnum">A07</span>Что берём себе</h2>
+<p class="sub">Пять вещей, которые переносим в Агентню и в свою работу.</p>
+<div class="grid">
+<div class="card"><h3>Каталог вместо «у нас восемь»</h3><p>Продающая единица — число сервисов на витрине и минута до подключения, а не наш код. Строим каталог, а не пишем руками.</p></div>
+<div class="card"><h3>Подтверждение на первом экране</h3><p>«Ничего не отправит и не изменит без вашего ок» — у нас это правило уже работает, но на сайте не звучит.</p></div>
+<div class="card"><h3>Память команды с первого дня</h3><p>Готовые вопросы «почему так решили» и «что не закрыли» продают память лучше, чем слово «память».</p></div>
+<div class="card"><h3>Инициатива по срокам</h3><p>Замечать вопросы без ответа и сорванные сроки — то, чего у нас пока нет: работаем по запросу.</p></div>
+<div class="card"><h3>Политика данных как аргумент</h3><p>У аналога в политике нет сроков хранения и удаления. У нас будет — и это можно показывать клиенту.</p></div>
+</div>
+</div></section>
+
+<section id="qs"><div class="wrap">
+<h2><span class="hnum">A08</span>30 вопросов следующему агенту</h2>
+<p class="sub">18 коротких — по одному сообщению в чат; 12 полных блоков — для глубокого допроса с подпунктами и цифрами.
+Порядок: провалы → архитектура → надёжность → данные → деньги.</p>
+<div class="q"><details><summary>Ошибки: ретроспектива — ответила</summary><p>Дальше главное — ошибки. Отвечай файлом.
+1) Топ-10 своих реальных провалов за всё время работы: что случилось, чем закончилось, что изменила в правилах после. Случившееся, а не гипотетические риски.
+2) Какие ошибки были тихими — сделала, отчиталась, а результат неверный. Как их обнаружили и как ловишь теперь.
+3) Что делала не так в первые недели — типичные ошибки нового агента, которые потом вычистила.
+4) Какие правила попали в системный промпт именно после инцидентов — с формулировкой.
+5) Что до сих пор не исправлено и почему.</p></details><details><summary>Промпт и качество ответов — ждёт ответа</summary><p>Теперь промпт и качество ответов. Файлом.
+1) Структура системного промпта: порядок блоков, что реально влияет на поведение, что оказалось мёртвым грузом. Дай скелет.
+2) Как формулируешь запреты, чтобы они работали: рабочие и нерабочие формулировки, по паре примеров.
+3) Как пишешь custom prompt под человека: длина, структура, что ломает поведение.
+4) Как понимаешь, что ответ плохой — критерии. И что делаешь: переписать, переспросить, промолчать.
+5) Симптомы «модель тупит» и твои действия по каждому.</p></details><details><summary>Сжатие истории и предел контекста — не задан</summary><p>Сжатие истории: что выбрасываешь первым, что никогда. Сколько реально влезает, что при таймауте модели. Файлом.</p></details><details><summary>Инструменты: что висит без дела — не задан</summary><p>Инструменты: какие реально используются, а какие висят. Пример хорошего и плохого описания схемы. Что делаешь, когда вернулось пусто. Файлом.</p></details><details><summary>Продукт: первые сто пользователей — не задан</summary><p>Продукт: как пришли первые сто пользователей, почему уходят, какие метрики реально смотришь. Файлом.</p></details><details><summary>«Сделано» без результата — не задан</summary><p>Ошибки, где сказала «сделано», а действие не выполнилось: сколько таких за месяц, какая проверка это ловит. Три самых дорогих случая. Файлом.</p></details><details><summary>Регрессии и откат — не задан</summary><p>Регрессии и откат: какая правка сломала работающее, есть ли прогон сценариев перед правкой, как выглядит откат. Файлом.</p></details><details><summary>Частичный отказ и перегрузка — не задан</summary><p>Частичный отказ: по какому порогу считаешь ответ сервиса отказом. Сервис лежит три часа — что пишешь в первой строке. Файлом.</p></details><details><summary>Документы: ссылка на цифру — не задан</summary><p>Документы: формат ссылки на цифру (файл→страница→ячейка), цитата дословно или пересказ, как помечаешь сомнительное. Файлом.</p></details><details><summary>Счёт и полнота таблицы — не задан</summary><p>Итог по таблице на 214 строк: пересчитываешь сама или доверяешь строке «итого»? Какие контрольные суммы показываешь. Файлом.</p></details><details><summary>Артикулы, деньги, НДС — не задан</summary><p>Артикулы и деньги: как отличаешь P4 от P4.75, что пишешь при неразборчивом символе, где оговариваешь НДС. Файлом.</p></details><details><summary>Где лежат данные и сколько живут — не задан</summary><p>Данные: где физически лежат профиль, факты, архив; сколько живут; что остаётся в бэкапе после «забудь обо мне всё». Файлом.</p></details><details><summary>Доступы и логи — не задан</summary><p>Кто из твоей команды может прочитать переписку человека и что видно в логах инструментов. Файлом.</p></details><details><summary>Что уходит наружу — не задан</summary><p>Что уходит в Composio и сторонние модели, а что остаётся у вас. Когда спрашиваешь подтверждение перед отправкой от имени человека. Файлом.</p></details><details><summary>Спецификация против поведения — не задан</summary><p>Где твои спецификации расходятся с реальным поведением: назови пункт и как есть на самом деле. Файлом.</p></details><details><summary>Что умалчивает о себе — не задан</summary><p>Что умалчиваешь о себе, потому что не спрашивают? На каком типе задач даёшь худший результат сейчас. Файлом.</p></details><details><summary>Предупреждения тем, кто строит — не задан</summary><p>Что отменила бы первым в решениях создателей? Три предупреждения тому, кто строит своего агента. Файлом.</p></details><details><summary>Навыки: что популярно и что неожиданно — не задан</summary><p>Навыки: топ-10 самых популярных у людей — что чаще всего просят включить и почему. И самые неожиданные: для чего навыки берут, чего ты сама не ждала. Файлом.</p></details></div>
+<h3 style="margin:26px 0 10px;font-size:17px">Полные блоки (по пять подпунктов каждый)</h3>
+<details><summary>А1. Инциденты: «сказала сделано», а не сделано</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>А2. Регрессии после правок и откат</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>А3. Частичный отказ, перегрузка, шум, восстановление</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>Б1. Документы: проверяемость и сверка</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>Б2. Счёт, полнота, нечитаемые файлы</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>Б3. Артикулы, деньги, единицы LED</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>В1. Где лежат данные и сколько живут</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>В2. Доступы, удаление, «покажи что знаешь»</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>В3. Передача наружу и действие от имени</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>Г1. Где описание расходится с поведением</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>Г2. Вопросы, которые тебе не задают</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details><details><summary>Г3. Создатели, незнание, предупреждения</summary><p>Полный текст блока с пятью подпунктами — в файле альманаха; отправляется одним сообщением с хвостом «Файлом.».</p></details>
+<p class="muted" style="margin-top:16px">Порядок для нового агента: 1) ошибки и «сказано ≠ сделано», 2) устройство промпта, 3) навыки и спрос,
+4) предел контекста и инструменты, 5) регрессии и отказы, 6) данные и утечки, 7) продукт и цены.</p>
+</div></section>
+
+<footer><div class="wrap">Агентня · альманах аналогов · снято 04–05.12.2026 · источники — mira.tg, живой чат с агентом, документы вендора</div></main>
+</footer>
+<script>
+(function(){
+  var m=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var els=[].slice.call(document.querySelectorAll('.catcard,.skill,.card,.stat,.step'));
+  if(!els.length) return;
+  if(m||!('IntersectionObserver' in window)){ els.forEach(function(e){e.classList.add('reveal','in')}); return; }
+  var io=new IntersectionObserver(function(list){
+    list.forEach(function(e){ if(!e.isIntersecting) return; e.target.classList.add('in'); io.unobserve(e.target); });
+  },{rootMargin:'0px 0px -40px 0px',threshold:0});
+  els.forEach(function(e){
+    e.classList.add('reveal');
+    var g=e.parentElement, idx=g?[].indexOf.call(g.children,e):0;
+    e.style.transitionDelay=((idx%4)*60)+'ms';
+    io.observe(e);
+  });
+  function sweep(){
+    els.forEach(function(e){
+      if(e.classList.contains('in')) return;
+      var r=e.getBoundingClientRect();
+      if(r.top < window.innerHeight-30 && r.bottom > -60){ e.classList.add('in'); io.unobserve(e); }
+    });
+  }
+  window.addEventListener('load', sweep);
+  window.addEventListener('scroll', sweep, {passive:true});
+  setTimeout(sweep, 300);
+})();
+</script>
+</body></html>

@@ -1,0 +1,12 @@
+[Unit]
+Description=Олимп: сторож агентов (проверка, перезапуск, уведомление)
+After=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Environment=ROOT=/srv/agentnya
+Environment=SIDECAR_BASE=/srv/agentnya
+Environment=SIDECAR_DB=/srv/agentnya/panel.db
+ExecStart=/usr/bin/python3 /srv/agentnya/panel/watchdog.py --once
+Nice=10

@@ -1,0 +1,74 @@
+services:
+  agent-__SLUG__:
+    image: ${IMAGE:-hermes-agent:latest}
+    container_name: agentnya-__SLUG__
+    restart: unless-stopped
+    env_file: /srv/agentnya/agents/__SLUG__/.env
+    environment:
+      HERMES_UID: "10000"
+      HERMES_GID: "10000"
+      HERMES_HOME: /opt/data
+      AGENT_SLUG: __SLUG__
+      PYTHONPATH: /opt/data/pylibs
+    volumes:
+      - agentnya-__SLUG__-data:/opt/data
+    networks:
+      # своя сеть: изоляция от соседей по DNS и L2
+      - agentnya-__SLUG__
+      # общая сеть только для STT/TTS; чужих агентов в ней быть не должно
+      - agentnya-voice
+    # границы: без root-возможностей, без новых привилегий, без записи в свой корень
+    cap_drop:
+      - ALL
+    # минимум, без которого s6 не может переключить пользователя
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1800m
+    memswap_limit: 1800m
+    pids_limit: 256
+    cpus: "2.0"
+    ulimits:
+      nofile: 4096
+    # потолок логов: иначе один агент забивает диск сервера
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "3"}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /run:size=8m,mode=755,exec
+    ports: []
+    # без аргументов образ поднимает интерактивный чат и падает: "Input is not a terminal"
+    command: ["gateway", "run"]
+    stop_grace_period: 30s
+    # образ всегда собран локально: тянуть из реестра нечего и нельзя
+    pull_policy: never
+    # готовность приложения, а не только «контейнер создан»
+    healthcheck:
+      # приложение отвечает само: HTTP /health шлюза, иначе его же CLI-статус
+      test: ["CMD-SHELL", "python3 -c \"import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8642/health', timeout=5).status==200 else 1)\" || hermes gateway status >/dev/null 2>&1"]
+      interval: 20s
+      timeout: 15s
+      retries: 3
+      start_period: 60s
+
+networks:
+  agentnya-__SLUG__:
+    name: agentnya-__SLUG__
+    driver: bridge
+  # общая сеть только для голосовых сервисов. Пока в неё входят агенты и stt/tts;
+  # переезд stt/tts в отдельную сеть — миграция, требует согласования.
+  agentnya-voice:
+    external: true
+    name: agentnya-net
+
+volumes:
+  agentnya-__SLUG__-data:
+    name: agentnya-__SLUG__-data

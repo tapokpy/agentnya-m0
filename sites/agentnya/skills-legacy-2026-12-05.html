@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Навыки Агентни — что может ваш агент</title>
+<meta name="description" content="Каталог навыков Агентни: Google Календарь, почта, документы, сводки и 30 готовых сценариев с примерами запросов.">
+<link rel="canonical" href="https://agentnya.ppai.online/skills">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Что может ваш агент — навыки Агентни">
+<meta property="og:description" content="Выберите задачу, скопируйте запрос и отправьте своему агенту в Telegram.">
+<meta property="og:url" content="https://agentnya.ppai.online/skills">
+<meta property="og:site_name" content="Агентня">
+<meta property="og:locale" content="ru_RU">
+<link rel="stylesheet" href="/static/agentnya.css?v=51">
+<style>
+.p-wrap{max-width:1024px;margin:0 auto;padding:0 22px}
+.bhead{display:flex;align-items:center;gap:9px;margin:0 0 10px}
+.bnum{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:20px;padding:0 6px;
+  border-radius:6px;background:#eef1f6;color:#3a3a3c;font:600 11.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
+.blabel{color:var(--dim);font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:600}
+h2.bt{font-size:clamp(21px,2.4vw,27px);line-height:1.2;letter-spacing:-.02em;margin:0 0 8px;font-weight:600}
+.bsub{color:var(--dim);margin:0 0 18px;max-width:64ch;font-size:16px}
+section.blk{padding:44px 0;border-top:1px solid var(--line)}
+section.blk:first-of-type{border-top:0}
+
+/* 01 hero + чат */
+.p-hero{padding:20px 0 6px}
+.p-hero h1{font-size:clamp(26px,3.6vw,38px);line-height:1.12;letter-spacing:-.03em;margin:6px 0 16px;font-weight:600;text-align:center}
+.ask{display:flex;align-items:center;gap:8px;max-width:720px;margin:0 auto;padding:7px 7px 7px 18px;
+  background:#fff;border:1px solid var(--line2);border-radius:16px;box-shadow:var(--shadow)}
+.ask:focus-within{border-color:var(--acc);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.ask input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:16px;padding:8px 0;color:var(--txt)}
+.ask input::placeholder{color:#9a9aa0}
+.ask button{flex:0 0 auto;width:38px;height:38px;border:0;border-radius:11px;background:var(--acc);color:#fff;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;transition:background .18s}
+.ask button:hover{background:var(--acc2)}
+.ask button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.askex{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;margin:12px auto 0;max-width:760px;color:var(--dim);font-size:13.5px}
+.askex button{background:none;border:0;padding:0;color:var(--dim);font:inherit;font-size:13.5px;cursor:pointer;border-bottom:1px dashed var(--line2)}
+.askex button:hover{color:var(--acc);border-color:var(--acc)}
+
+/* 02 три шага */
+.p-how{padding:26px 0 30px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:6px}
+.step{position:relative;background:var(--bg2);border-radius:14px;padding:14px 15px}
+.step i{display:inline-flex;width:26px;height:26px;align-items:center;justify-content:center;border-radius:8px;background:#fff;
+  box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:8px;font-style:normal;font-size:14px}
+.step b{display:block;font-size:15px;margin-bottom:3px}
+.step span{color:var(--dim);font-size:13.5px;line-height:1.4}
+
+/* 03 google */
+.g8{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.gc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.gc i{display:inline-flex;width:30px;height:30px;align-items:center;justify-content:center;border-radius:9px;background:var(--bg2);margin-bottom:8px;font-style:normal}
+.gc .gn{font:600 10.5px/1 ui-monospace,Menlo,monospace;color:#9a9aa0;letter-spacing:.04em}
+.gc b{display:block;font-size:14.5px;margin:5px 0 3px}
+.gc p{margin:0;color:var(--dim);font-size:13px;line-height:1.4}
+.gst{display:inline-block;margin-top:8px;font-size:11.5px;padding:2px 7px;border-radius:999px;background:#fff3e6;color:var(--warn)}
+.gst.ok{background:#e9f7ee;color:var(--ok)}
+.gdev{display:inline-block;margin-top:8px;font-size:11.5px;padding:2px 7px;border-radius:999px;background:#f1f1f4;color:#6e6e73}
+.devs{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0 0;padding:14px 16px;background:var(--bg2);border-radius:14px}
+.devs p{margin:0;font-size:14px;color:#3a3a3c;flex:1 1 260px}
+.devs details{flex:1 1 260px;font-size:13px;color:var(--dim)}
+.devs summary{cursor:pointer;color:var(--acc);font-size:13px}
+.one-cta{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+.one-cta .hint{color:var(--dim);font-size:13px}
+.illu{margin-top:14px;padding:12px 14px;border-left:3px solid var(--line2);color:var(--dim);font-size:13.5px}
+.illu b{color:var(--txt)}
+
+/* 04 базовые */
+.b6{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.bc{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column}
+.bc .top{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.bc .top i{font-style:normal;font-size:17px}
+.bc b{font-size:15.5px;line-height:1.25}
+.bc p{margin:0 0 10px;color:var(--dim);font-size:13.5px;line-height:1.45}
+.bc .exq2{margin-top:auto;font-size:13px;color:#3a3a3c;background:var(--bg2);border-radius:10px;padding:8px 10px}
+.bc .req{font-size:11.5px;color:#9a9aa0;margin-top:8px}
+
+/* 05 пресеты */
+.p8{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.pc{background:var(--bg2);border-radius:14px;padding:13px}
+.pc b{display:block;font-size:14px;margin-bottom:4px}
+.pc p{margin:0;color:var(--dim);font-size:12.5px;line-height:1.4}
+
+/* 06 фильтры + 07 сценарии */
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+.search{flex:1 1 260px;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line2);border-radius:12px;padding:9px 12px}
+.search input{flex:1;min-width:0;border:0;outline:0;background:none;font:inherit;font-size:15px}
+.search:focus-within{border-color:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip2{border:1px solid var(--line2);background:#fff;color:#3a3a3c;border-radius:999px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer}
+.chip2[aria-pressed="true"]{background:var(--txt);border-color:var(--txt);color:#fff}
+.chip2:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.count{color:var(--dim);font-size:12.5px;margin:10px 0 0}
+.s30{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}
+.sc{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column}
+.sc[hidden]{display:none}
+.sc .head{display:flex;align-items:center;gap:7px;margin-bottom:6px}
+.sc .sn{font:600 10.5px/1 ui-monospace,Menlo,monospace;color:#9a9aa0}
+.sc b{font-size:14.5px;line-height:1.25}
+.sc p{margin:6px 0 8px;color:var(--dim);font-size:13px;line-height:1.45}
+.sc .ex{font-size:12.5px;background:var(--bg2);border-radius:9px;padding:7px 9px;color:#3a3a3c;margin-bottom:8px}
+.sc .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:auto}
+.tag{font-size:11px;color:var(--dim);background:var(--bg2);border-radius:999px;padding:2px 7px}
+.st{font-size:11px;border-radius:999px;padding:2px 7px;background:#e9f7ee;color:var(--ok)}
+.st.need{background:#fff3e6;color:var(--warn)}
+.cp{margin-top:10px;border:1px solid var(--line2);background:#fff;border-radius:10px;padding:8px 10px;font:inherit;font-size:12.5px;color:var(--acc);cursor:pointer;width:100%}
+.cp:hover{border-color:var(--acc);background:#f7fbff}
+.cp:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.empty{display:none;padding:22px;text-align:center;color:var(--dim);background:var(--bg2);border-radius:14px;margin-top:14px}
+.empty.on{display:block}
+
+/* 08-09 */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.box{background:var(--bg2);border-radius:16px;padding:18px}
+.box p{margin:0 0 12px;color:#3a3a3c;font-size:14.5px;line-height:1.5}
+.box .example{background:#fff;border-radius:12px;padding:12px 14px;font-size:13.5px;color:#3a3a3c;margin-bottom:12px}
+
+/* 10 faq */
+.faq details{border-top:1px solid var(--line);padding:14px 0}
+.faq details:last-child{border-bottom:1px solid var(--line)}
+.faq summary{cursor:pointer;font-size:15.5px;font-weight:500}
+.faq p{margin:8px 0 0;color:var(--dim);font-size:14px;line-height:1.55;max-width:74ch}
+
+/* чат */
+.chat{position:fixed;right:22px;bottom:22px;width:410px;max-width:calc(100vw - 24px);height:min(560px,calc(100vh - 32px));
+  background:#fff;border:1px solid var(--line2);border-radius:18px;box-shadow:var(--shadow2);display:none;flex-direction:column;z-index:60;overflow:hidden}
+.chat.on{display:flex}
+.chat-h{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line);font-size:14px;font-weight:600}
+.chat-h button{border:0;background:none;font-size:20px;line-height:1;color:var(--dim);cursor:pointer;padding:0 4px}
+.chat-log{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:92%;padding:9px 12px;border-radius:12px;font-size:13.5px;line-height:1.45}
+.m.bot{background:var(--bg2);color:var(--txt);align-self:flex-start}
+.m.me{background:var(--acc);color:#fff;align-self:flex-end}
+.m .r{border-top:1px solid rgba(0,0,0,.07);margin:8px 0 6px}
+.m .rc{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line2);border-radius:9px;padding:7px 9px;margin-top:6px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--txt)}
+.m .rc:hover{border-color:var(--acc)}
+.m .rc b{display:block;font-size:13px}
+.m .rc span{color:var(--dim);font-size:12px}
+.chat-f{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
+.chat-f input{flex:1;min-width:0;border:1px solid var(--line2);border-radius:10px;padding:9px 11px;font:inherit;font-size:14px;outline:0}
+.chat-f input:focus{border-color:var(--acc)}
+.chat-f button{border:0;border-radius:10px;background:var(--acc);color:#fff;width:40px;font-size:16px;cursor:pointer}
+.chat-f button[disabled]{opacity:.5;cursor:default}
+.chat-note{font-size:11.5px;color:#9a9aa0;padding:0 14px 10px}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);background:#1d1d1f;color:#fff;font-size:13.5px;
+  padding:11px 16px;border-radius:12px;box-shadow:var(--shadow2);opacity:0;pointer-events:none;transition:.2s;z-index:80;max-width:calc(100vw - 40px);text-align:center}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.fallback{display:none;margin-top:8px}
+.fallback.on{display:block}
+.fallback textarea{width:100%;min-height:74px;border:1px solid var(--line2);border-radius:10px;padding:9px;font:inherit;font-size:13px;resize:vertical}
+
+footer.pf{border-top:1px solid var(--line);padding:26px 0 34px;color:var(--dim);font-size:13px}
+footer.pf .wrap{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:space-between}
+footer.pf a{color:var(--dim)}
+
+@media (max-width:1000px){
+  .g8{grid-template-columns:repeat(2,1fr)}
+  .p8{grid-template-columns:repeat(2,1fr)}
+  .s30{grid-template-columns:repeat(2,1fr)}
+  .b6{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:700px){
+  .steps{grid-template-columns:1fr}
+  .g8,.p8,.s30,.b6,.two{grid-template-columns:1fr}
+  section.blk{padding:34px 0}
+  .chat{right:0;bottom:0;width:100%;height:88vh;border-radius:16px 16px 0 0}
+  .p-hero h1{font-size:26px}
+}
+</style></head>
+<body>
+
+<header><div class="wrap"><a class="logo" href="/"><i></i><span>Агентня</span></a>
+<nav><a href="/skills">Навыки</a><a href="/what">Что это</a><a href="/compare">Сравнение</a>
+<a href="/market">Рынок</a><a href="/analogs">Альманах</a><a href="#block-06-all">Все навыки</a>
+<a class="cta-nav" href="https://gera.ppai.online">Веб-кабинет</a></nav></div></header>
+
+<main>
+<section class="p-hero" id="block-01-hero">
+  <div class="wrap">
+    <div class="bhead"><span class="bnum">01</span><span class="blabel">Главное</span></div>
+    <h1>Что может ваш агент?</h1>
+    <form class="ask" id="askForm" autocomplete="off">
+      <input id="askInput" type="text" name="q" aria-label="Ваш вопрос"
+             placeholder="Что вам интересно? Спросите, чем агент может помочь…">
+      <button type="submit" aria-label="Отправить вопрос"><svg width="17" height="17" viewBox="0 0 24 24"
+        fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    </form>
+    <div class="askex">
+      <button class="exq" type="button">Что агент умеет?</button>
+      <button class="exq" type="button">Как он поможет в работе?</button>
+      <button class="exq" type="button">Подбери навыки для меня</button>
+    </div>
+  </div>
+</section>
+
+<section class="p-how" id="block-02-how">
+  <div class="wrap">
+    <div class="bhead"><span class="bnum">02</span><span class="blabel">Как это работает</span></div>
+    <div class="steps">
+      <div class="step"><i>🧩</i><b>Выберите, что вам нужно</b><span>Например, составить план дня или разобраться в документе</span></div>
+      <div class="step"><i>💬</i><b>Расскажите об этом агенту</b><span>Скопируйте готовый запрос или напишите своими словами в Telegram</span></div>
+      <div class="step"><i>✅</i><b>Получите результат</b><span>Агент уточнит детали, если нужно, и поможет выполнить задачу</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="blk" id="block-03-google">
+  <div class="wrap">
+    <div class="bhead"><span class="bnum">03</span><span class="blabel">Google</span></div>
+    <h2 class="bt">Google — основа вашего помощника</h2>
+    <p class="bsub">Подключите свой Google-аккаунт, чтобы агент помогал вам с расписанием, почтой, документами
+      и повседневными делами. Вы сами выбираете, к каким сервисам он получит доступ.</p>
+    <div class="g8">
+<article class="gc"><i>📅</i><div class="gn">03.1</div><b>Google Календарь</b><p>Показывает планы на день и неделю, создаёт события текстом или голосом, напоминает о встрече.</p><span class="gst">Проверяем</span></article>
+<article class="gc"><i>✉️</i><div class="gn">03.2</div><b>Gmail</b><p>Разбирает входящие, выделяет важное и готовит черновик ответа, ничего не отправляя без подтверждения.</p><span class="gst">Проверяем</span></article>
+<article class="gc"><i>🗂</i><div class="gn">03.3</div><b>Google Диск</b><p>Находит нужный файл, раскладывает документы по папкам и делает краткую выжимку.</p><span class="gst">Проверяем</span></article>
+<article class="gc"><i>📄</i><div class="gn">03.4</div><b>Google Документы</b><p>Собирает и правит текст в документе, оформляет заметки протоколов и писем.</p><span class="gst">Проверяем</span></article>
+<article class="gc"><i>📊</i><div class="gn">03.5</div><b>Google Таблицы</b><p>Вносит данные в таблицу, считает итоги и собирает простые сводки.</p><span class="gst">Проверяем</span></article>
+<article class="gc"><i>✅</i><div class="gn">03.6</div><b>Google Задачи</b><p>Фиксирует поручения со сроками и напоминает о них.</p><span class="gdev">В разработке</span></article>
+<article class="gc"><i>👤</i><div class="gn">03.7</div><b>Google Контакты</b><p>Находит контакт и подтягивает данные, чтобы не искать вручную.</p><span class="gdev">В разработке</span></article>
+<article class="gc"><i>🖼</i><div class="gn">03.8</div><b>Google Фото</b><p>Помогает найти снимок и описать, что на нём.</p><span class="gdev">В разработке</span></article>
+    </div>
+    <div class="devs">
+      <p>Ваш календарь — всегда под рукой. События Google Календаря доступны на iPhone, Android и компьютере
+        после настройки синхронизации.</p>
+      <details><summary>Как включить синхронизацию</summary>
+        <p>iPhone: Настройки → Календарь → Учётные записи → Gmail, включите «Календари».
+          Android: Google Календарь → Настройки → добавьте Google-аккаунт и включите синхронизацию.
+          Локальные события и события только в iCloud не синхронизируются автоматически, мгновенное
+          обновление не гарантируется.</p>
+      </details>
+    </div>
+    <div class="one-cta">
+      <button class="btn btn-main" data-copy="Помоги мне подключить Google-аккаунт: календарь, почту и диск. Объясни возможности и предложи необходимые разрешения">Подключить Google через агента</button>
+      <span class="hint">После нажатия — отправьте этот запрос своему агенту в Telegram.</span>
+    </div>
+    <div class="illu"><b>Пример совместной работы:</b> «Что у меня сегодня?» — после согласованных подключений
+      агент собирает расписание, важные письма и незавершённые дела. Это иллюстрация, а не ваши данные.</div>
+  </div>
+</section>
+
+<section class="blk" id="block-04-basics">
+  <div class="wrap">
+    <div class="bhead"><span class="bnum">04</span><span class="blabel">Начните с простого</span></div>
+    <h2 class="bt">Начните с простого</h2>
+    <p class="bsub">Попробуйте одну из этих задач — просто отправьте её своему агенту.</p>
+    <div class="b6">
+<article class="bc"><div class="top"><i>📅</i><span class="gn">04.1</span></div><b>Google Календарь и планирование</b><p>Управляйте встречами и расписанием обычным сообщением или голосом. После подключения события синхронизируются с Google Календарём на iPhone, Android и компьютере.</p><div class="exq2">«Добавь встречу завтра в 14:00 и напомни за час»</div><div class="req">подключение календаря</div><button class="cp" data-copy="Помоги мне подключить Google Календарь и настроить планирование: покажи мои события на день, научи добавлять встречи текстом и голосом">Скопировать и добавить к себе в агента</button></article>
+<article class="bc"><div class="top"><i>✉️</i><span class="gn">04.2</span></div><b>Почта и черновики ответов</b><p>Агент читает входящие, выделяет важное и пишет черновик ответа. Отправка — только после вашего подтверждения.</p><div class="exq2">«Подготовь черновик ответа клиенту по последнему письму»</div><div class="req">подключение почты</div><button class="cp" data-copy="Подготовь черновик ответа на последнее письмо от клиента, уточни тон и покажи перед отправкой">Скопировать и добавить к себе в агента</button></article>
+<article class="bc"><div class="top"><i>💬</i><span class="gn">04.3</span></div><b>Важное из переписки</b><p>Собирает ключевые сообщения из Telegram-чатов и присылает короткую сводку, не раскрывая лишнего.</p><div class="exq2">«Собери важное из рабочих чатов за сегодня»</div><div class="req">доступ к чатам</div><button class="cp" data-copy="Собери важные сообщения из моих рабочих чатов за сегодня и пришли короткую сводку">Скопировать и добавить к себе в агента</button></article>
+<article class="bc"><div class="top"><i>📄</i><span class="gn">04.4</span></div><b>Документы и файлы</b><p>Разбирает PDF и фотографии документов: находит сроки, суммы и условия, отвечает на вопросы по тексту.</p><div class="exq2">«Сделай выжимку из этого договора: сроки и оплата»</div><div class="req">ничего дополнительно</div><button class="cp" data-copy="Сделай выжимку из договора: сроки, суммы и условия оплаты. Если чего-то не хватает, скажи прямо">Скопировать и добавить к себе в агента</button></article>
+<article class="bc"><div class="top"><i>🎙</i><span class="gn">04.5</span></div><b>Голос и заметки</b><p>Принимает голосовые сообщения, превращает их в задачи, заметки и напоминания.</p><div class="exq2">«Запиши голосом задачу и напомни завтра утром»</div><div class="req">ничего дополнительно</div><button class="cp" data-copy="Принимай мои голосовые сообщения, превращай их в задачи с датами и напоминай о них">Скопировать и добавить к себе в агента</button></article>
+<article class="bc"><div class="top"><i>🔎</i><span class="gn">04.6</span></div><b>Поиск и проверка информации</b><p>Ищет данные в открытых источниках и приносит ссылки, чтобы вы могли проверить каждую цифру.</p><div class="exq2">«Найди, что пишут об этом поставщике, со ссылками»</div><div class="req">доступ в интернет</div><button class="cp" data-copy="Найди информацию об этом поставщике в открытых источниках и дай ссылки на каждое утверждение">Скопировать и добавить к себе в агента</button></article>
+    </div>
+  </div>
+</section>
+
+<section class="blk" id="block-05-presets">
+  <div class="wrap">
+    <div class="bhead"><span class="bnum">05</span><span class="blabel">Подберите под себя</span></div>
+    <h2 class="bt">Подберите под себя</h2>
+    <p class="bsub">Восемь готовых наборов. Их можно смешивать, менять или пропустить: это не роль и не тариф.</p>
+    <div class="p8">
+<article class="pc"><span class="sn">05.1</span><b>Предприниматель</b><p>План дня, контроль поручений, разбор почты и короткие сводки по делам.</p></article>
+<article class="pc"><span class="sn">05.2</span><b>Менеджер по продажам</b><p>Коммерческие предложения, ответы клиентам, напоминания о звонках и встречах.</p></article>
+<article class="pc"><span class="sn">05.3</span><b>Руководитель и тимлид</b><p>Итоги дня, разбор переписки, черновики поручений и повестки встреч.</p></article>
+<article class="pc"><span class="sn">05.4</span><b>Фрилансер</b><p>Сметы, сроки, переписка с заказчиками и напоминания о дедлайнах.</p></article>
+<article class="pc"><span class="sn">05.5</span><b>Семья и дом</b><p>Списки покупок, семейные планы, напоминания о делах и записях к врачу.</p></article>
+<article class="pc"><span class="sn">05.6</span><b>Студент</b><p>Конспекты, объяснение сложных тем, план подготовки к экзамену.</p></article>
+<article class="pc"><span class="sn">05.7</span><b>Инженер и технарь</b><p>Расчёты, чтение документации, черновики писем поставщикам.</p></article>
+<article class="pc"><span class="sn">05.8</span><b>Дом и повседневность</b><p>Лекарства, коммунальные счета, поездки, напоминания о важных датах.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="blk" id="block-06-all">
+  <div class="wrap">
+    <div class="bhead"><span class="bnum">06</span><span class="blabel">Все навыки</span></div>
+    <h2 class="bt">Все навыки</h2>
+    <p class="bsub">Поиск по названию, задаче и синонимам, фильтр по восьми жизненным категориям.
+      Сценарии ниже отбираются по этим условиям.</p>
+    <div class="tools">
+      <label class="search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8e8e93"
+        stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+        <input id="q" type="search" placeholder="Письма, встречи, документы…" aria-label="Поиск по навыкам"></label>
+      <div class="chips">
+<button class="chip2" type="button" aria-pressed="false" data-cat="work">Работа и бизнес</button>
+<button class="chip2" type="button" aria-pressed="false" data-cat="talk">Общение</button>
+<button class="chip2" type="button" aria-pressed="false" data-cat="study">Обучение</button>
+<button class="chip2" type="button" aria-pressed="false" data-cat="home">Быт и семья</button>
+<button class="chip2" type="button" aria-pressed="false" data-cat="money">Финансы</button>
+<button class="chip2" type="button" aria-pressed="false" data-cat="rest">Отдых и увлечения</button>
+<button class="chip2" type="button" aria-pressed="false" data-cat="tech">Технологии и творчество</button>
+<button class="chip2" type="button" aria-pressed="false" data-cat="health">Спорт и здоровье</button>
+        <button class="chip2" type="button" id="reset">Сбросить</button>
+      </div>
+    </div>
+    <p class="count" id="count">Показано 30 из 30 сценариев</p>
+  </div>
+</section>
+
+<section class="blk" id="block-07-scenarios">
+  <div class="wrap">
+    <div class="bhead"><span class="bnum">07</span><span class="blabel">Стартовые сценарии</span></div>
+    <h2 class="bt">Стартовые сценарии</h2>
+    <p class="bsub">Тридцать понятных задач. Скопируйте запрос и отправьте своему агенту — он уточнит детали.</p>
+    <div class="s30">
+<article class="sc" data-cat="work" data-id="S01" data-search="План моего дня Разбирает список дел и предлагает порядок на день. продуктивность дела расписание Работа и бизнес"><div class="head"><span class="sn">07.01</span></div><b>План моего дня</b><p>Разбирает список дел и предлагает порядок на день.</p><div class="ex">«Помоги спланировать день. Спроси, какие у меня дела, выдели важные и предложи порядок.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">продуктивность</span><span class="tag">дела</span><span class="tag">ничего, кроме переписки</span></div><button class="cp" data-copy="Помоги спланировать день. Спроси, какие у меня дела, выдели важные и предложи порядок.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S02" data-search="Утренняя сводка Каждое утро присылает обзор задач и новых писем. сводка утро расписание Работа и бизнес"><div class="head"><span class="sn">07.02</span></div><b>Утренняя сводка</b><p>Каждое утро присылает обзор задач и новых писем.</p><div class="ex">«Настрой ежедневную утреннюю сводку. Уточни время, часовой пояс, источники и состав. Покажи пример перед включением.»</div><div class="meta"><span class="st need">Нужно подключение</span><span class="tag">сводка</span><span class="tag">утро</span><span class="tag">согласие на расписание и подключение почты для писем</span></div><button class="cp" data-copy="Настрой ежедневную утреннюю сводку. Уточни время, часовой пояс, источники и состав. Покажи пример перед включением.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S03" data-search="Напомни о важном Создаёт напоминание после подтверждения времени. напоминание сроки Работа и бизнес"><div class="head"><span class="sn">07.03</span></div><b>Напомни о важном</b><p>Создаёт напоминание после подтверждения времени.</p><div class="ex">«Помоги создать напоминание. Уточни задачу, дату и время, затем попроси подтвердить.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">напоминание</span><span class="tag">сроки</span></div><button class="cp" data-copy="Помоги создать напоминание. Уточни задачу, дату и время, затем попроси подтвердить.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S04" data-search="Недельный обзор Собирает незавершённое и предлагает план на неделю. неделя итоги планирование Работа и бизнес"><div class="head"><span class="sn">07.04</span></div><b>Недельный обзор</b><p>Собирает незавершённое и предлагает план на неделю.</p><div class="ex">«Собери мои незавершённые дела, раздели по важности и предложи план на неделю.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">неделя</span><span class="tag">итоги</span></div><button class="cp" data-copy="Собери мои незавершённые дела, раздели по важности и предложи план на неделю.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S05" data-search="Разбери почту Выделяет важные письма и готовит сводку, ничего не отправляя. почта входящие сводка Работа и бизнес"><div class="head"><span class="sn">07.05</span></div><b>Разбери почту</b><p>Выделяет важные письма и готовит сводку, ничего не отправляя.</p><div class="ex">«После разрешённого подключения почты выдели важные письма и подготовь сводку. Ничего не отправляй и не удаляй.»</div><div class="meta"><span class="st need">Нужно подключение</span><span class="tag">почта</span><span class="tag">входящие</span><span class="tag">подключение почты</span></div><button class="cp" data-copy="После разрешённого подключения почты выдели важные письма и подготовь сводку. Ничего не отправляй и не удаляй.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="talk" data-id="S06" data-search="Ответь на письмо Готовит черновик ответа с нужным тоном. письмо черновик тон Общение"><div class="head"><span class="sn">07.06</span></div><b>Ответь на письмо</b><p>Готовит черновик ответа с нужным тоном.</p><div class="ex">«Подготовь черновик ответа на письмо, уточни тон и цель. Покажи черновик перед отправкой.»</div><div class="meta"><span class="st need">Нужно подключение</span><span class="tag">письмо</span><span class="tag">черновик</span><span class="tag">подключение почты</span></div><button class="cp" data-copy="Подготовь черновик ответа на письмо, уточни тон и цель. Покажи черновик перед отправкой.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="talk" data-id="S07" data-search="Красиво сформулируй Предлагает две версии сообщения под получателя и тон. текст редактура сообщение Общение"><div class="head"><span class="sn">07.07</span></div><b>Красиво сформулируй</b><p>Предлагает две версии сообщения под получателя и тон.</p><div class="ex">«Помоги написать понятное сообщение. Уточни получателя и тон, предложи две версии.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">текст</span><span class="tag">редактура</span></div><button class="cp" data-copy="Помоги написать понятное сообщение. Уточни получателя и тон, предложи две версии.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="talk" data-id="S08" data-search="Переведи сообщение Переводит текст, сохраняя смысл и тон. перевод языки Общение"><div class="head"><span class="sn">07.08</span></div><b>Переведи сообщение</b><p>Переводит текст, сохраняя смысл и тон.</p><div class="ex">«Переведи мой текст на нужный язык, сохрани смысл и тон.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">перевод</span><span class="tag">языки</span></div><button class="cp" data-copy="Переведи мой текст на нужный язык, сохрани смысл и тон.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="talk" data-id="S09" data-search="Разбери личный Telegram Собирает сводку из выбранных чатов без отправки сообщений. telegram чаты сводка Общение"><div class="head"><span class="sn">07.09</span></div><b>Разбери личный Telegram</b><p>Собирает сводку из выбранных чатов без отправки сообщений.</p><div class="ex">«После разрешённого подключения личного Telegram собери сводку из выбранных чатов. Не отправляй сообщения без разрешения.»</div><div class="meta"><span class="st need">Нужно подключение</span><span class="tag">telegram</span><span class="tag">чаты</span><span class="tag">подключение личного Telegram</span></div><button class="cp" data-copy="После разрешённого подключения личного Telegram собери сводку из выбранных чатов. Не отправляй сообщения без разрешения.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="study" data-id="S10" data-search="Объясни документ Читает присланный файл и объясняет главное простыми словами. документ pdf файл Обучение"><div class="head"><span class="sn">07.10</span></div><b>Объясни документ</b><p>Читает присланный файл и объясняет главное простыми словами.</p><div class="ex">«Прочитай присланный документ, объясни главное простыми словами, укажи важные страницы и вопросы.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">документ</span><span class="tag">pdf</span><span class="tag">файл в поддерживаемом формате</span></div><button class="cp" data-copy="Прочитай присланный документ, объясни главное простыми словами, укажи важные страницы и вопросы.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S11" data-search="Сделай таблицу Превращает данные в таблицу и помечает пропуски. таблица данные excel Работа и бизнес"><div class="head"><span class="sn">07.11</span></div><b>Сделай таблицу</b><p>Превращает данные в таблицу и помечает пропуски.</p><div class="ex">«Преврати мои данные в понятную таблицу, проверь числа и обозначь пропуски.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">таблица</span><span class="tag">данные</span></div><button class="cp" data-copy="Преврати мои данные в понятную таблицу, проверь числа и обозначь пропуски.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S12" data-search="Расшифруй голосовое Расшифровывает запись, выделяет задачи и неразборчивые места. голос запись расшифровка Работа и бизнес"><div class="head"><span class="sn">07.12</span></div><b>Расшифруй голосовое</b><p>Расшифровывает запись, выделяет задачи и неразборчивые места.</p><div class="ex">«Расшифруй запись, выдели задачи и решения, пометь неразборчивые места.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">голос</span><span class="tag">запись</span><span class="tag">голосовое сообщение или аудиофайл</span></div><button class="cp" data-copy="Расшифруй запись, выдели задачи и решения, пометь неразборчивые места.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S13" data-search="Найди и сравни Сравнивает варианты по вашим критериям и прикладывает ссылки. поиск сравнение источники Работа и бизнес"><div class="head"><span class="sn">07.13</span></div><b>Найди и сравни</b><p>Сравнивает варианты по вашим критериям и прикладывает ссылки.</p><div class="ex">«Изучи предложенные варианты, сравни их по моим критериям и приложи ссылки на источники.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">поиск</span><span class="tag">сравнение</span><span class="tag">доступ к веб-поиску</span></div><button class="cp" data-copy="Изучи предложенные варианты, сравни их по моим критериям и приложи ссылки на источники.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S14" data-search="Изучи конкурентов Собирает сравнение по продукту, ценам и позиционированию. конкуренты рынок анализ Работа и бизнес"><div class="head"><span class="sn">07.14</span></div><b>Изучи конкурентов</b><p>Собирает сравнение по продукту, ценам и позиционированию.</p><div class="ex">«Собери сравнение конкурентов по продукту, ценам, позиционированию и открытым источникам.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">конкуренты</span><span class="tag">рынок</span><span class="tag">открытые источники</span></div><button class="cp" data-copy="Собери сравнение конкурентов по продукту, ценам, позиционированию и открытым источникам.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S15" data-search="Коммерческое предложение Готовит черновик предложения без выдуманных цен и сроков. кп продажи клиент Работа и бизнес"><div class="head"><span class="sn">07.15</span></div><b>Коммерческое предложение</b><p>Готовит черновик предложения без выдуманных цен и сроков.</p><div class="ex">«Подготовь черновик предложения клиенту на основе моих условий, не придумывай цену и сроки.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">кп</span><span class="tag">продажи</span></div><button class="cp" data-copy="Подготовь черновик предложения клиенту на основе моих условий, не придумывай цену и сроки.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S16" data-search="Подготовь встречу Составляет повестку и список вопросов, приглашения не рассылает. встреча повестка вопросы Работа и бизнес"><div class="head"><span class="sn">07.16</span></div><b>Подготовь встречу</b><p>Составляет повестку и список вопросов, приглашения не рассылает.</p><div class="ex">«Составь повестку, список вопросов и материалы для встречи. Не рассылай приглашения без согласия.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">встреча</span><span class="tag">повестка</span></div><button class="cp" data-copy="Составь повестку, список вопросов и материалы для встречи. Не рассылай приглашения без согласия.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="home" data-id="S17" data-search="Список покупок Собирает список покупок под потребности и бюджет. покупки список Быт и семья"><div class="head"><span class="sn">07.17</span></div><b>Список покупок</b><p>Собирает список покупок под потребности и бюджет.</p><div class="ex">«Помоги составить список покупок по моим потребностям и бюджету.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">покупки</span><span class="tag">список</span></div><button class="cp" data-copy="Помоги составить список покупок по моим потребностям и бюджету.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="home" data-id="S18" data-search="Меню на неделю Предлагает меню с учётом предпочтений и ограничений. меню еда продукты Быт и семья"><div class="head"><span class="sn">07.18</span></div><b>Меню на неделю</b><p>Предлагает меню с учётом предпочтений и ограничений.</p><div class="ex">«Предложи меню с учётом моих предпочтений, ограничений и бюджета, составь список продуктов.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">меню</span><span class="tag">еда</span></div><button class="cp" data-copy="Предложи меню с учётом моих предпочтений, ограничений и бюджета, составь список продуктов.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="home" data-id="S19" data-search="Семейные дела Упорядочивает семейные дела и события. семья события напоминания Быт и семья"><div class="head"><span class="sn">07.19</span></div><b>Семейные дела</b><p>Упорядочивает семейные дела и события.</p><div class="ex">«Помоги упорядочить семейные дела и события, уточни, какие напоминания нужны.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">семья</span><span class="tag">события</span></div><button class="cp" data-copy="Помоги упорядочить семейные дела и события, уточни, какие напоминания нужны.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="health" data-id="S20" data-search="Дневник тренировок Помогает записывать тренировки и подводить итоги недели. спорт тренировки итоги Спорт и здоровье"><div class="head"><span class="sn">07.20</span></div><b>Дневник тренировок</b><p>Помогает записывать тренировки и подводить итоги недели.</p><div class="ex">«Помоги записывать тренировки и подводить итоги недели; сначала уточни цели и ограничения.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">спорт</span><span class="tag">тренировки</span><span class="tag">ничего; без медицинских выводов</span></div><button class="cp" data-copy="Помоги записывать тренировки и подводить итоги недели; сначала уточни цели и ограничения.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="study" data-id="S21" data-search="Разберись в новой теме Объясняет простыми словами, приводит пример и проверяет понимание. объяснение тема учёба Обучение"><div class="head"><span class="sn">07.21</span></div><b>Разберись в новой теме</b><p>Объясняет простыми словами, приводит пример и проверяет понимание.</p><div class="ex">«Объясни мне тему простыми словами, приведи пример и проверь, что я понял.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">объяснение</span><span class="tag">тема</span></div><button class="cp" data-copy="Объясни мне тему простыми словами, приведи пример и проверь, что я понял.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="study" data-id="S22" data-search="Конспект и вопросы Делает конспект из материалов и вопросы для самопроверки. конспект материалы самопроверка Обучение"><div class="head"><span class="sn">07.22</span></div><b>Конспект и вопросы</b><p>Делает конспект из материалов и вопросы для самопроверки.</p><div class="ex">«Сделай конспект из моих материалов и подготовь вопросы для самопроверки.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">конспект</span><span class="tag">материалы</span><span class="tag">материалы текстом или файлом</span></div><button class="cp" data-copy="Сделай конспект из моих материалов и подготовь вопросы для самопроверки.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="study" data-id="S23" data-search="Изучай язык со мной Подбирает упражнение по уровню и объясняет ошибки. язык упражнение ошибки Обучение"><div class="head"><span class="sn">07.23</span></div><b>Изучай язык со мной</b><p>Подбирает упражнение по уровню и объясняет ошибки.</p><div class="ex">«Подбери короткое упражнение по языку с учётом моего уровня и объясни ошибки.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">язык</span><span class="tag">упражнение</span></div><button class="cp" data-copy="Подбери короткое упражнение по языку с учётом моего уровня и объясни ошибки.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="money" data-id="S24" data-search="Посчитай расходы Раскладывает расходы по категориям и проверяет суммы. расходы бюджет экономия Финансы"><div class="head"><span class="sn">07.24</span></div><b>Посчитай расходы</b><p>Раскладывает расходы по категориям и проверяет суммы.</p><div class="ex">«Разложи предоставленные расходы по категориям, проверь суммы и предложи способы экономии.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">расходы</span><span class="tag">бюджет</span><span class="tag">данные о расходах; без платежей</span></div><button class="cp" data-copy="Разложи предоставленные расходы по категориям, проверь суммы и предложи способы экономии.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="money" data-id="S25" data-search="Составь смету Считает смету по вашим позициям и отдельно показывает допущения. смета цены расчёт Финансы"><div class="head"><span class="sn">07.25</span></div><b>Составь смету</b><p>Считает смету по вашим позициям и отдельно показывает допущения.</p><div class="ex">«Посчитай смету по моим позициям, количеству и ценам. Отдельно укажи допущения.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">смета</span><span class="tag">цены</span><span class="tag">позиции, количество и цены</span></div><button class="cp" data-copy="Посчитай смету по моим позициям, количеству и ценам. Отдельно укажи допущения.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="rest" data-id="S26" data-search="Спланируй поездку Предлагает маршрут под даты и бюджет, ничего не бронирует. поездка маршрут билеты Отдых и увлечения"><div class="head"><span class="sn">07.26</span></div><b>Спланируй поездку</b><p>Предлагает маршрут под даты и бюджет, ничего не бронирует.</p><div class="ex">«Предложи маршрут с учётом дат, бюджета и интересов, проверь актуальные условия. Ничего не бронируй.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">поездка</span><span class="tag">маршрут</span><span class="tag">актуальные источники; без бронирования</span></div><button class="cp" data-copy="Предложи маршрут с учётом дат, бюджета и интересов, проверь актуальные условия. Ничего не бронируй.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="rest" data-id="S27" data-search="Выбери товар Сравнивает товары по цене и характеристикам, не покупает. товар сравнение покупка Отдых и увлечения"><div class="head"><span class="sn">07.27</span></div><b>Выбери товар</b><p>Сравнивает товары по цене и характеристикам, не покупает.</p><div class="ex">«Сравни товары по цене, характеристикам и моим приоритетам. Не покупай автоматически.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">товар</span><span class="tag">сравнение</span><span class="tag">актуальные источники; без оплаты</span></div><button class="cp" data-copy="Сравни товары по цене, характеристикам и моим приоритетам. Не покупай автоматически.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="work" data-id="S28" data-search="Контент-план Предлагает темы и график публикаций, готовит черновики. контент публикации идеи Работа и бизнес"><div class="head"><span class="sn">07.28</span></div><b>Контент-план</b><p>Предлагает темы и график публикаций, готовит черновики.</p><div class="ex">«Предложи темы и график публикаций, подготовь черновики. Публикацию не выполняй без разрешения.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">контент</span><span class="tag">публикации</span></div><button class="cp" data-copy="Предложи темы и график публикаций, подготовь черновики. Публикацию не выполняй без разрешения.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="tech" data-id="S29" data-search="Помоги с кодом Разбирает код, объясняет проблему и предлагает проверяемое исправление. код ошибка исправление Технологии и творчество"><div class="head"><span class="sn">07.29</span></div><b>Помоги с кодом</b><p>Разбирает код, объясняет проблему и предлагает проверяемое исправление.</p><div class="ex">«Разбери предоставленный код, объясни проблему и предложи проверяемое исправление.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">код</span><span class="tag">ошибка</span><span class="tag">код или файл</span></div><button class="cp" data-copy="Разбери предоставленный код, объясни проблему и предложи проверяемое исправление.">Скопировать и добавить к себе в агента</button></article>
+<article class="sc" data-cat="tech" data-id="S30" data-search="Создай мой навык Превращает повторяющуюся задачу в личную инструкцию. свой навык инструкция автоматизация Технологии и творчество"><div class="head"><span class="sn">07.30</span></div><b>Создай мой навык</b><p>Превращает повторяющуюся задачу в личную инструкцию.</p><div class="ex">«Помоги превратить мою повторяющуюся задачу в личный навык. Уточни результат, шаги, источники и ограничения; покажи инструкцию перед сохранением.»</div><div class="meta"><span class="st">Доступно</span><span class="tag">свой навык</span><span class="tag">инструкция</span></div><button class="cp" data-copy="Помоги превратить мою повторяющуюся задачу в личный навык. Уточни результат, шаги, источники и ограничения; покажи инструкцию перед сохранением.">Скопировать и добавить к себе в агента</button></article>
+    </div>
+    <div class="empty" id="empty">Ничего не нашлось. Сбросьте фильтр или спросите иначе: «письма», «встречи», «документы».</div>
+  </div>
+</section>
+
+<section class="blk" id="block-08-custom">
+  <div class="wrap">
+    <div class="bhead"><span class="bnum">08</span><span class="blabel">Свой навык</span></div>
+    <h2 class="bt">Создайте свой навык</h2>
+    <div class="two">
+      <div class="box">
+        <p>Опишите агенту повторяющуюся задачу словами или голосом: что приходит на вход, что нужно сделать
+          и в каком виде вернуть результат. Агент превратит это в личную инструкцию и будет выполнять её по вашей просьбе.</p>
+        <button class="cp" data-copy="Запомни, как я прошу делать эту задачу: {{опишите шаги}}. Сохрани как личный навык и применяй, когда я скажу «сделай как обычно». Если чего-то не хватает — уточни, не угадывай.">Скопировать и добавить к себе в агента</button>
+        <div style="margin-top:12px"><button class="cp" data-copy="Помоги оформить мою повторяющуюся задачу как личный навык: спроси шаги, проверь на одном примере и сохрани инструкцию.">Помоги оформить задачу</button></div>
+      </div>
+      <div class="box">
+        <div class="example">«Каждый понедельник я собираю отчёт по отгрузкам. Бери выгрузку, считай суммы по клиентам
+          и присылай таблицу с итогами до 10:00».</div>
+        <p>Агент уточнит формат и источник, покажет пример и только после согласия включит регулярный запуск.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="blk" id="block-09-suggest">
+  <div class="wrap">
+    <div class="bhead"><span class="bnum">09</span><span class="blabel">Идея навыка</span></div>
+    <h2 class="bt">Предложите новый навык</h2>
+    <div class="box">
+      <p>Расскажите своему агенту, какой навык вам нужен. Он соберёт заявку и передаст её на проверку:
+        навык появится в каталоге только после того, как мы убедимся, что он действительно работает.</p>
+      <button class="cp" data-copy="Предложи новый навык для каталога Агентни: {{что нужно делать и зачем}}. Опиши, какие данные нужны, что агент вернёт и какие ограничения учесть.">Скопировать запрос</button>
+    </div>
+  </div>
+</section>
+
+<section class="blk faq" id="block-10-faq">
+  <div class="wrap">
+    <div class="bhead"><span class="bnum">10</span><span class="blabel">Вопросы</span></div>
+    <h2 class="bt">Частые вопросы</h2>
+<details><summary>Сколько стоят навыки?</summary><p>Каталог бесплатный. Агент расходует токены на ответы, и этот расход ограничен вашим дневным бюджетом. Когда лимит кончается, платные запросы останавливаются до следующего дня.</p></details>
+<details><summary>Что видит агент?</summary><p>Только то, к чему вы дали доступ. Каждое подключение — отдельное разрешение, его можно отозвать обычной фразой в чате. Переписка не попадает в общий каталог.</p></details>
+<details><summary>Нужны ли технические знания?</summary><p>Нет. Вы говорите, что нужно сделать, агент сам подбирает способ. Готовый запрос со страницы можно скопировать и отправить своему агенту в Telegram.</p></details>
+<details><summary>Как подключить календарь и почту?</summary><p>Агент объяснит шаги и попросит минимальные разрешения. Пароли и коды в чате вводить не нужно: подключение проходит через официальное окно входа Google.</p></details>
+<details><summary>Можно ли поделиться навыком?</summary><p>Да. Инструкция передаётся текстом или файлом, без личных данных. Получатель сам подтверждает включение у себя, чужой код не запускается автоматически.</p></details>
+  </div>
+</section>
+</main>
+
+<footer class="pf"><div class="wrap">
+  <span>Агентня — персональные ИИ-агенты. Каталог навыков v2.0.</span>
+  <span><a href="/what">Что это</a> · <a href="/skills">Навыки</a> · <a href="https://gera.ppai.online">Веб-кабинет</a></span>
+</div></footer>
+
+<div class="chat" id="chatPanel" role="dialog" aria-modal="false" aria-label="Подбор навыка" aria-hidden="true">
+  <div class="chat-h"><span>Подбор навыка</span><button id="chatClose" type="button" aria-label="Закрыть">×</button></div>
+  <div class="chat-log" id="chatLog" role="log" aria-live="polite"></div>
+  <div class="chat-note">Отвечает по каталогу этой страницы. Полный диалог — с вашим агентом в Telegram.</div>
+  <div class="chat-f">
+    <input id="chatInput" type="text" placeholder="Например: я менеджер по продажам" aria-label="Ваш вопрос">
+    <button id="chatSend" type="button" aria-label="Отправить">→</button>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="application/json" id="cat">{"scenarios":[{"num":"07.01","id":"S01","title":"План моего дня","summary":"Разбирает список дел и предлагает порядок на день.","category":"work","category_title":"Работа и бизнес","tags":["продуктивность","дела","расписание"],"copy_text":"Помоги спланировать день. Спроси, какие у меня дела, выдели важные и предложи порядок.","status":"available"},{"num":"07.02","id":"S02","title":"Утренняя сводка","summary":"Каждое утро присылает обзор задач и новых писем.","category":"work","category_title":"Работа и бизнес","tags":["сводка","утро","расписание"],"copy_text":"Настрой ежедневную утреннюю сводку. Уточни время, часовой пояс, источники и состав. Покажи пример перед включением.","status":"needs_connection"},{"num":"07.03","id":"S03","title":"Напомни о важном","summary":"Создаёт напоминание после подтверждения времени.","category":"work","category_title":"Работа и бизнес","tags":["напоминание","сроки"],"copy_text":"Помоги создать напоминание. Уточни задачу, дату и время, затем попроси подтвердить.","status":"available"},{"num":"07.04","id":"S04","title":"Недельный обзор","summary":"Собирает незавершённое и предлагает план на неделю.","category":"work","category_title":"Работа и бизнес","tags":["неделя","итоги","планирование"],"copy_text":"Собери мои незавершённые дела, раздели по важности и предложи план на неделю.","status":"available"},{"num":"07.05","id":"S05","title":"Разбери почту","summary":"Выделяет важные письма и готовит сводку, ничего не отправляя.","category":"work","category_title":"Работа и бизнес","tags":["почта","входящие","сводка"],"copy_text":"После разрешённого подключения почты выдели важные письма и подготовь сводку. Ничего не отправляй и не удаляй.","status":"needs_connection"},{"num":"07.06","id":"S06","title":"Ответь на письмо","summary":"Готовит черновик ответа с нужным тоном.","category":"talk","category_title":"Общение","tags":["письмо","черновик","тон"],"copy_text":"Подготовь черновик ответа на письмо, уточни тон и цель. Покажи черновик перед отправкой.","status":"needs_connection"},{"num":"07.07","id":"S07","title":"Красиво сформулируй","summary":"Предлагает две версии сообщения под получателя и тон.","category":"talk","category_title":"Общение","tags":["текст","редактура","сообщение"],"copy_text":"Помоги написать понятное сообщение. Уточни получателя и тон, предложи две версии.","status":"available"},{"num":"07.08","id":"S08","title":"Переведи сообщение","summary":"Переводит текст, сохраняя смысл и тон.","category":"talk","category_title":"Общение","tags":["перевод","языки"],"copy_text":"Переведи мой текст на нужный язык, сохрани смысл и тон.","status":"available"},{"num":"07.09","id":"S09","title":"Разбери личный Telegram","summary":"Собирает сводку из выбранных чатов без отправки сообщений.","category":"talk","category_title":"Общение","tags":["telegram","чаты","сводка"],"copy_text":"После разрешённого подключения личного Telegram собери сводку из выбранных чатов. Не отправляй сообщения без разрешения.","status":"needs_connection"},{"num":"07.10","id":"S10","title":"Объясни документ","summary":"Читает присланный файл и объясняет главное простыми словами.","category":"study","category_title":"Обучение","tags":["документ","pdf","файл"],"copy_text":"Прочитай присланный документ, объясни главное простыми словами, укажи важные страницы и вопросы.","status":"available"},{"num":"07.11","id":"S11","title":"Сделай таблицу","summary":"Превращает данные в таблицу и помечает пропуски.","category":"work","category_title":"Работа и бизнес","tags":["таблица","данные","excel"],"copy_text":"Преврати мои данные в понятную таблицу, проверь числа и обозначь пропуски.","status":"available"},{"num":"07.12","id":"S12","title":"Расшифруй голосовое","summary":"Расшифровывает запись, выделяет задачи и неразборчивые места.","category":"work","category_title":"Работа и бизнес","tags":["голос","запись","расшифровка"],"copy_text":"Расшифруй запись, выдели задачи и решения, пометь неразборчивые места.","status":"available"},{"num":"07.13","id":"S13","title":"Найди и сравни","summary":"Сравнивает варианты по вашим критериям и прикладывает ссылки.","category":"work","category_title":"Работа и бизнес","tags":["поиск","сравнение","источники"],"copy_text":"Изучи предложенные варианты, сравни их по моим критериям и приложи ссылки на источники.","status":"available"},{"num":"07.14","id":"S14","title":"Изучи конкурентов","summary":"Собирает сравнение по продукту, ценам и позиционированию.","category":"work","category_title":"Работа и бизнес","tags":["конкуренты","рынок","анализ"],"copy_text":"Собери сравнение конкурентов по продукту, ценам, позиционированию и открытым источникам.","status":"available"},{"num":"07.15","id":"S15","title":"Коммерческое предложение","summary":"Готовит черновик предложения без выдуманных цен и сроков.","category":"work","category_title":"Работа и бизнес","tags":["кп","продажи","клиент"],"copy_text":"Подготовь черновик предложения клиенту на основе моих условий, не придумывай цену и сроки.","status":"available"},{"num":"07.16","id":"S16","title":"Подготовь встречу","summary":"Составляет повестку и список вопросов, приглашения не рассылает.","category":"work","category_title":"Работа и бизнес","tags":["встреча","повестка","вопросы"],"copy_text":"Составь повестку, список вопросов и материалы для встречи. Не рассылай приглашения без согласия.","status":"available"},{"num":"07.17","id":"S17","title":"Список покупок","summary":"Собирает список покупок под потребности и бюджет.","category":"home","category_title":"Быт и семья","tags":["покупки","список"],"copy_text":"Помоги составить список покупок по моим потребностям и бюджету.","status":"available"},{"num":"07.18","id":"S18","title":"Меню на неделю","summary":"Предлагает меню с учётом предпочтений и ограничений.","category":"home","category_title":"Быт и семья","tags":["меню","еда","продукты"],"copy_text":"Предложи меню с учётом моих предпочтений, ограничений и бюджета, составь список продуктов.","status":"available"},{"num":"07.19","id":"S19","title":"Семейные дела","summary":"Упорядочивает семейные дела и события.","category":"home","category_title":"Быт и семья","tags":["семья","события","напоминания"],"copy_text":"Помоги упорядочить семейные дела и события, уточни, какие напоминания нужны.","status":"available"},{"num":"07.20","id":"S20","title":"Дневник тренировок","summary":"Помогает записывать тренировки и подводить итоги недели.","category":"health","category_title":"Спорт и здоровье","tags":["спорт","тренировки","итоги"],"copy_text":"Помоги записывать тренировки и подводить итоги недели; сначала уточни цели и ограничения.","status":"available"},{"num":"07.21","id":"S21","title":"Разберись в новой теме","summary":"Объясняет простыми словами, приводит пример и проверяет понимание.","category":"study","category_title":"Обучение","tags":["объяснение","тема","учёба"],"copy_text":"Объясни мне тему простыми словами, приведи пример и проверь, что я понял.","status":"available"},{"num":"07.22","id":"S22","title":"Конспект и вопросы","summary":"Делает конспект из материалов и вопросы для самопроверки.","category":"study","category_title":"Обучение","tags":["конспект","материалы","самопроверка"],"copy_text":"Сделай конспект из моих материалов и подготовь вопросы для самопроверки.","status":"available"},{"num":"07.23","id":"S23","title":"Изучай язык со мной","summary":"Подбирает упражнение по уровню и объясняет ошибки.","category":"study","category_title":"Обучение","tags":["язык","упражнение","ошибки"],"copy_text":"Подбери короткое упражнение по языку с учётом моего уровня и объясни ошибки.","status":"available"},{"num":"07.24","id":"S24","title":"Посчитай расходы","summary":"Раскладывает расходы по категориям и проверяет суммы.","category":"money","category_title":"Финансы","tags":["расходы","бюджет","экономия"],"copy_text":"Разложи предоставленные расходы по категориям, проверь суммы и предложи способы экономии.","status":"available"},{"num":"07.25","id":"S25","title":"Составь смету","summary":"Считает смету по вашим позициям и отдельно показывает допущения.","category":"money","category_title":"Финансы","tags":["смета","цены","расчёт"],"copy_text":"Посчитай смету по моим позициям, количеству и ценам. Отдельно укажи допущения.","status":"available"},{"num":"07.26","id":"S26","title":"Спланируй поездку","summary":"Предлагает маршрут под даты и бюджет, ничего не бронирует.","category":"rest","category_title":"Отдых и увлечения","tags":["поездка","маршрут","билеты"],"copy_text":"Предложи маршрут с учётом дат, бюджета и интересов, проверь актуальные условия. Ничего не бронируй.","status":"available"},{"num":"07.27","id":"S27","title":"Выбери товар","summary":"Сравнивает товары по цене и характеристикам, не покупает.","category":"rest","category_title":"Отдых и увлечения","tags":["товар","сравнение","покупка"],"copy_text":"Сравни товары по цене, характеристикам и моим приоритетам. Не покупай автоматически.","status":"available"},{"num":"07.28","id":"S28","title":"Контент-план","summary":"Предлагает темы и график публикаций, готовит черновики.","category":"work","category_title":"Работа и бизнес","tags":["контент","публикации","идеи"],"copy_text":"Предложи темы и график публикаций, подготовь черновики. Публикацию не выполняй без разрешения.","status":"available"},{"num":"07.29","id":"S29","title":"Помоги с кодом","summary":"Разбирает код, объясняет проблему и предлагает проверяемое исправление.","category":"tech","category_title":"Технологии и творчество","tags":["код","ошибка","исправление"],"copy_text":"Разбери предоставленный код, объясни проблему и предложи проверяемое исправление.","status":"available"},{"num":"07.30","id":"S30","title":"Создай мой навык","summary":"Превращает повторяющуюся задачу в личную инструкцию.","category":"tech","category_title":"Технологии и творчество","tags":["свой навык","инструкция","автоматизация"],"copy_text":"Помоги превратить мою повторяющуюся задачу в личный навык. Уточни результат, шаги, источники и ограничения; покажи инструкцию перед сохранением.","status":"available"}]}</script>
+<script>
+(function(){
+  var data = JSON.parse(document.getElementById('cat').textContent);
+  var byId = {}; data.scenarios.forEach(function(s){ byId[s.id]=s; });
+  var toastEl = document.getElementById('toast');
+  var tmr;
+  function toast(msg){ toastEl.textContent = msg; toastEl.classList.add('on');
+    clearTimeout(tmr); tmr = setTimeout(function(){ toastEl.classList.remove('on'); }, 3200); }
+
+  /* копирование с запасным вариантом, если буфер недоступен */
+  function copy(text, btn){
+    function fallback(){
+      var box = btn.parentNode.querySelector('.fallback');
+      if(!box){
+        box = document.createElement('div'); box.className = 'fallback on';
+        var ta = document.createElement('textarea'); ta.value = text; ta.readOnly = true;
+        box.appendChild(ta); btn.parentNode.appendChild(box);
+        box.scrollIntoView({block:'nearest'});
+      }
+      var ta = box.querySelector('textarea'); ta.focus(); ta.select();
+    }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){
+        toast('Инструкция скопирована. Откройте своего агента в Telegram и отправьте её сообщением');
+      }).catch(fallback);
+    } else { fallback(); }
+  }
+  document.addEventListener('click', function(ev){
+    var b = ev.target.closest('[data-copy]');
+    if(!b) return;
+    copy(b.getAttribute('data-copy'), b);
+  });
+
+  /* чат: окно, приветствие, подбор по каталогу */
+  var chat = document.getElementById('chatPanel');
+  var log = document.getElementById('chatLog');
+  var input = document.getElementById('chatInput');
+  var sendBtn = document.getElementById('chatSend');
+  var asked = false, pending = false, lastQuery = '';
+
+  function openChat(){
+    chat.classList.add('on'); chat.setAttribute('aria-hidden','false');
+    if(!asked){
+      asked = true;
+      addBot('Привет! Расскажите, чем вы занимаетесь или какую задачу хотите решить. Я помогу подобрать возможности Агентни.');
+    }
+    setTimeout(function(){ input.focus(); }, 60);
+  }
+  function addMe(text){
+    var d = document.createElement('div'); d.className = 'm me'; d.textContent = text;
+    log.appendChild(d); log.scrollTop = log.scrollHeight;
+  }
+  function addBot(text, cards){
+    var d = document.createElement('div'); d.className = 'm bot';
+    d.textContent = text;
+    if(cards && cards.length){
+      var hr = document.createElement('div'); hr.className = 'r'; d.appendChild(hr);
+      cards.forEach(function(s){
+        var b = document.createElement('button'); b.className = 'rc'; b.type = 'button';
+        b.setAttribute('data-copy', s.copy_text);
+        b.innerHTML = '<b></b><span></span>';
+        b.querySelector('b').textContent = s.num + ' · ' + s.title;
+        b.querySelector('span').textContent = s.summary;
+        d.appendChild(b);
+      });
+    }
+    log.appendChild(d); log.scrollTop = log.scrollHeight;
+    return d;
+  }
+
+  var STOP = ('и в во не на я что как чем мне меня мой моя для с со по а но или это этот эта у меня '
+    + 'может можешь помочь поможет агент агента умеет делать сделать подбери подобрать хочу нужно '
+    + 'какой какие есть ли чем занимаюсь занимаетесь работа работе').split(/\s+/);
+  function norm(s){ return s.toLowerCase().replace(/[^а-яёa-z0-9\s]/g,' ').split(/\s+/).filter(Boolean); }
+  function stem(w){ return w.length > 5 ? w.slice(0, Math.max(4, w.length-2)) : w; }
+  function score(qt, s){
+    var sc = 0, hay = norm(s.title + ' ' + s.summary + ' ' + s.tags.join(' ') + ' ' + s.category_title);
+    var field = {};
+    norm(s.title).forEach(function(w){ field[stem(w)] = 3; });
+    norm(s.tags.join(' ')).forEach(function(w){ field[stem(w)] = Math.max(field[stem(w)]||0, 3); });
+    norm(s.summary).forEach(function(w){ field[stem(w)] = Math.max(field[stem(w)]||0, 1); });
+    qt.forEach(function(w){ if(field[w]) sc += field[w]; });
+    return sc;
+  }
+  function pick(q){
+    var qt = norm(q).filter(function(w){ return w.length > 2 && STOP.indexOf(w) < 0; }).map(stem);
+    if(!qt.length) return [];
+    var scored = data.scenarios.map(function(s){ return {s:s, v:score(qt, s)}; })
+      .filter(function(x){ return x.v > 0; })
+      .sort(function(a,b){ return b.v - a.v || a.s.num.localeCompare(b.s.num); });
+    return scored.slice(0,3).map(function(x){ return x.s; });
+  }
+
+  function answer(q){
+    if(pending) return;
+    lastQuery = q; pending = true; sendBtn.disabled = true;
+    addMe(q);
+    var wait = document.createElement('div'); wait.className = 'm bot'; wait.textContent = 'Смотрю каталог…';
+    log.appendChild(wait); log.scrollTop = log.scrollHeight;
+    setTimeout(function(){
+      try {
+        var found = pick(q);
+        wait.remove();
+        if(found.length){
+          addBot('Похоже, вам подойдёт. Скопируйте запрос кнопкой и отправьте своему агенту в Telegram:', found);
+        } else {
+          var d = addBot('Точного совпадения в каталоге нет. Посмотрите все 30 сценариев ниже или спросите иначе — например, «письма», «встречи», «документы».');
+          var a = document.createElement('a'); a.href = '#block-07-scenarios'; a.className = 'rc'; a.textContent = 'Перейти к каталогу сценариев';
+          a.style.display = 'block'; a.style.textDecoration = 'none';
+          d.appendChild(a);
+        }
+      } catch(err){
+        wait.remove();
+        var d2 = addBot('Не получилось подобрать ответ. Попробуйте ещё раз.');
+        var r = document.createElement('button'); r.className = 'rc'; r.type = 'button'; r.textContent = 'Повторить запрос';
+        r.onclick = function(){ r.remove(); answer(lastQuery); };
+        d2.appendChild(r);
+      }
+      pending = false; sendBtn.disabled = false;
+    }, 420);
+  }
+
+  document.getElementById('askForm').addEventListener('submit', function(ev){
+    ev.preventDefault();
+    var v = document.getElementById('askInput').value.trim();
+    openChat();
+    if(v) answer(v);
+    this.reset();
+  });
+  document.getElementById('askInput').addEventListener('keydown', function(ev){
+    if(ev.key === 'Enter'){ ev.preventDefault(); document.getElementById('askForm').dispatchEvent(new Event('submit')); }
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.exq'), function(b){
+    b.addEventListener('click', function(){ openChat(); answer(b.textContent.trim()); });
+  });
+  sendBtn.addEventListener('click', function(){
+    var v = input.value.trim(); if(!v) return; input.value = ''; answer(v);
+  });
+  input.addEventListener('keydown', function(ev){
+    if(ev.key === 'Enter'){ ev.preventDefault(); sendBtn.click(); }
+  });
+  document.getElementById('chatClose').addEventListener('click', function(){
+    chat.classList.remove('on'); chat.setAttribute('aria-hidden','true');
+  });
+  document.addEventListener('keydown', function(ev){
+    if(ev.key === 'Escape' && chat.classList.contains('on')){
+      chat.classList.remove('on'); chat.setAttribute('aria-hidden','true');
+    }
+  });
+
+  /* поиск и фильтр по категориям: прячем карточки, номера остаются */
+  var q = document.getElementById('q');
+  var chips = document.querySelectorAll('.chip2');
+  var cards = document.querySelectorAll('.sc');
+  var empty = document.getElementById('empty');
+  var count = document.getElementById('count');
+  var active = '';
+  function apply(){
+    var term = norm(q.value).map(stem);
+    var shown = 0;
+    Array.prototype.forEach.call(cards, function(c){
+      var okCat = !active || c.getAttribute('data-cat') === active;
+      var hay = norm(c.getAttribute('data-search')).map(stem).join(' ');
+      var okTerm = !term.length || term.every(function(w){ return hay.indexOf(w) >= 0; });
+      var ok = okCat && okTerm;
+      c.hidden = !ok; if(ok) shown++;
+    });
+    empty.classList.toggle('on', shown === 0);
+    count.textContent = 'Показано ' + shown + ' из ' + cards.length + ' сценариев';
+  }
+  if(q){
+    q.addEventListener('input', apply);
+    Array.prototype.forEach.call(chips, function(ch){
+      ch.addEventListener('click', function(){
+        active = ch.getAttribute('aria-pressed') === 'true' ? '' : ch.getAttribute('data-cat');
+        Array.prototype.forEach.call(chips, function(o){ o.setAttribute('aria-pressed', o.getAttribute('data-cat') === active ? 'true' : 'false'); });
+        apply();
+      });
+    });
+    var reset = document.getElementById('reset');
+    if(reset) reset.addEventListener('click', function(){
+      q.value = ''; active = '';
+      Array.prototype.forEach.call(chips, function(o){ o.setAttribute('aria-pressed','false'); });
+      apply(); q.focus();
+    });
+    apply();
+  }
+})();
+</script>
+</body></html>

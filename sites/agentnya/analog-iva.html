@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="/static/agentnya-favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/agentnya-favicon-32.png">
+<link rel="apple-touch-icon" href="/static/agentnya-apple-touch-icon.png">
+<meta name="theme-color" content="#0071e3">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ива — открытый агент iva-agent</title>
+<link rel="canonical" href="https://agentnya.ppai.online/static/agentnya-analog-iva.html">
+<meta name="description" content="Карточка аналога Ива (iva-agent.com): документация, ADR, скан кода и что у них сделано лучше.">
+<link rel="stylesheet" href="/static/agentnya.css?v=51">
+<style>
+.doc{padding:56px 0 72px}
+.doc h1{font-size:clamp(28px,4.4vw,42px);text-align:left;margin:0 0 18px;letter-spacing:-.022em}
+.doc h1 ~ h1{font-size:clamp(22px,3vw,30px);margin:52px 0 10px;padding-top:34px;border-top:1px solid var(--line)}
+.doc h2{font-size:clamp(21px,2.6vw,28px);margin:44px 0 12px;text-align:left}
+.doc h3{font-size:19px;margin:28px 0 8px;font-weight:650}
+.doc h4{font-size:16.5px;margin:20px 0 6px;font-weight:650;color:var(--dim)}
+.doc p,.doc li{color:#2b2b30;font-size:16.5px;line-height:1.62}
+.doc p{margin:10px 0}
+.doc ul,.doc ol{margin:10px 0 10px 22px}
+.doc li{margin:4px 0}
+.doc a{color:var(--acc);text-decoration:none;border-bottom:1px solid rgba(0,113,227,.25);word-break:break-word}
+.doc a:hover{border-bottom-color:var(--acc)}
+.doc code{background:var(--bg2);border-radius:5px;padding:1px 5px;font-size:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.doc pre{background:var(--bg2);border-radius:12px;padding:14px 16px;overflow:auto;margin:12px 0}
+.doc pre code{background:none;padding:0;font-size:13.5px}
+.doc table{border-collapse:collapse;width:100%;margin:14px 0;font-size:15px;display:block;overflow-x:auto}
+.doc th,.doc td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+.doc th{background:var(--bg2);font-weight:600;white-space:nowrap}
+.doc tr:nth-child(even) td{background:#fcfcfd}
+.doc blockquote{border-left:3px solid var(--acc);margin:14px 0;padding:2px 0 2px 14px;color:var(--dim)}
+.doc hr{border:0;border-top:1px solid var(--line);margin:34px 0}
+.crumbs{font-size:13px;color:var(--dim);padding:18px 0 0}
+.crumbs a{color:var(--dim);text-decoration:none}
+@media(max-width:640px){.doc table{font-size:13.5px}.doc th{white-space:normal}}
+</style></head>
+<body>
+<header><div class="wrap"><a class="logo" href="/static/agentnya.html"><i></i>Агентня</a><nav><a href="/skills-v2">Навыки</a><a href="/compare">Сравнение</a><a href="/#H06">Пилот</a><a href="/what">Что это</a><a href="/market">Рынок</a><a href="/analogs">Альманах</a><a class="cta-nav" href="https://gera.ppai.online">Веб-кабинет</a></nav></div></header>
+<div class="wrap crumbs"><a href="/static/agentnya-analogs.html">Альманах</a> / Ива</div>
+<main class="wrap doc">
+<h1>a2. Ива (Iva) — self-hosted ассистент в Telegram со слоями памяти</h1>
+<p><strong>Снято:</strong> 05.12.2026 из документации, <code>https://iva-agent.com/ru/docs/</code> (рус. версия), плюс англ. страницы.
+<strong>Статус:</strong> это <strong>не контакт с ботом</strong>, а разбор вендорской документации. Всё ниже — их собственные
+описания; где цифра не проверялась на живом инстале, помечено как <strong>обещание вендора</strong>.
+<strong>Исходники:</strong> <code>raw/2026-12-05_iva-agent/</code> — <strong>79 файлов</strong> (926 КБ): все 28 англ. страниц из индекса, 12 рус.,
+<strong>32 ADR</strong>, <code>CONTEXT.md</code> (глоссарий), <code>README.md</code>, <code>README.ru.md</code>, <code>llms.txt</code>, <code>install.txt</code>, страницы
+<code>/privacy/</code> и <code>/ru/about/</code> текстом. Указатель — <code>_source.md</code>.
+<strong>Вендор:</strong> Majento (Ташкент). Сергей Шима — продукт, AI и исследования; Батыр Латипов — стратегия и развитие
+бизнеса. Сайт прямо разделяет
+«личный продукт» и «внедрение в компанию»: для компаний нужны правила доступа, согласование действий,
+журналирование и интеграции — то есть та же граница, что у нас с Олимпом.
+<strong>Репозиторий:</strong> <code>github.com/smixs/iva-agent</code> (~318 звёзд на 05.12.2026), сайт на GitHub Pages,
+документы синхронизированы <code>docs/reminders.md@v0.4.0</code> — то есть версия продукта ~0.4, не 1.0.</p>
+<h2>Что это в одном абзаце</h2>
+<p>Ассистент в Telegram, который ставится одной командой на VPS/Mac, работает на ваших API-ключах
+(или на вашей подписке ChatGPT/Claude) и пишет всю память в <strong>vault из обычного Markdown</strong>, который
+открывается в Obsidian и лежит в вашем git-репозитории. Слои: дневные транскрипты → свёрнутые
+недельные/месячные/годовые выжимки → типизированные карточки (Card: контакты, проекты, решения) →
+<code>CORE.md</code> (≤3 600 знаков), который едет в каждый промпт. Сверху — проактивность: напоминания, цели,
+помощники, расписания, утренний Brief.</p>
+<p>Цена по их же смете: <strong>$14–15/мес</strong> (VPS $4–5 + OpenCode Go ~$10, голос Deepgram на бесплатном
+кредите, поиск Tavily free); на Ollama Cloud — ~$25/мес. Своя подписка ChatGPT/Claude → за модель $0.</p>
+<h2>Память: как копится</h2>
+<ul>
+<li><strong>Ночь, 04:00</strong> (<code>MEMORY_NIGHT_TIME</code>): расписание запускает <code>scripts/memory/night.ts</code>. Код читает,
+  проверяет, правит файлы, коммитит; модель только возвращает <strong>предложения JSON-ом</strong>, шаг разбирает их
+  мягко — поэтому одинаково работает у всех провайдеров.</li>
+<li><strong>Четыре шага ночи:</strong> выжимка дня + ссылки на Card + факты с доказательствами → дописать датированные
+  факты в Card и предложить новый Compiled Truth → двусторонние связи (только если оба файла есть) →
+  ограниченные правки <code>CORE.md</code> из <strong>собственных цитат владельца</strong>.</li>
+<li><strong>Предел ночи:</strong> 40 вызовов и 300 000 оценочных входных токенов. Нет полного числового usage от
+  провайдера — следующий вызов запрещён.</li>
+<li><strong>Идемпотентность:</strong> кэш дня <code>data/memory/night/</code>; тот же префикс → модели уходят только новые реплики.
+  Изменилась старая разобранная реплика → ночь не пишет ничего и просит владельца удалить кэш.</li>
+<li><strong>Защита от перезаписи:</strong> модель возвращает новый Compiled Truth целиком, ночь заменяет его <strong>только
+  если файл совпадает с хешем, прочитанным для вызова</strong>. Ручная правка владельца побеждает и оставляет
+  <code>truth_pending</code>. Вытесненная правда уходит в архив Card.</li>
+<li><strong>Brain, 05:00:</strong> детерминированное обслуживание без модели — коммит оставшихся ручных правок, пересборка
+  <code>.graph/vault-graph.json</code>, проверка размера CORE, push в remote.</li>
+<li><strong>Поиск:</strong> FTS5 в SQLite + отдельный файл графа; hybrid-режим добавляет эмбеддинги.</li>
+<li><code>write_file</code> <strong>не</strong> пишет в память (<code>daily/</code>, <code>summaries/</code>, <code>cards/</code>) — только <code>write_card</code> с операциями
+  <code>fact</code> / <code>truth</code> / подтверждённый владельцем <code>merge</code>.</li>
+</ul>
+<p><strong>Внутри Card:</strong> <code>- YYYY-MM-DD: факт · [[daily/YYYY-MM-DD]] HH:MM</code> — дописывание без перезаписи,
+доказательство обязано идти из реплики самого владельца.</p>
+<h2>Проактивность — самое интересное для нас</h2>
+<p><strong>Напоминания.</strong> Строка в <code>data/</code>, раз в минуту её забирает диспетчер. Перезапуск/обновление/откат
+строку не теряют, пропущенное за простой срабатывает на первом тике. Текст напоминания — <strong>инструкция
+себе будущей</strong>: в срок просыпается свежая сессия и делает, что написано («найди новости и пришли» —
+реально ищет), код отправляет финальный текст хода в тот чат/тему, где просили. Один ход — одно сообщение.
+Если ход не состоялся (провайдер недоступен, пустой ответ) — код отправляет текст <strong>дословно</strong>, причина
+остаётся в строке. Повторов нет: <code>fired_at</code>, <code>delivered</code>, <code>error</code>, состояние <code>waiting|running|delivered|failed|abandoned</code>.
+Пропавшее напоминание хуже двойного — поэтому редкий дубль допущен сознательно.</p>
+<p><strong>Goals.</strong> Слежение за результатом, который зависит от времени или другого человека. Проверка каждые
+<strong>2 часа</strong>, у каждого goal <strong>8 проверок в день</strong>, одновременно открыто <strong>5</strong>, следующая проверка — от 30 минут
+до 7 дней. Тихие часы берутся из настроек проактивности. О неизменной картине молчит; приносит результат,
+существенное изменение, действие или вопрос. Результат достигнут → спрашивает «Goal выполнен?» и даёт кнопки
+«Закрыть» / «Продолжай». <strong>3 сбоя подряд → пауза</strong>; 30 дней без движения → goal ждёт продолжения. Границу
+действий («кому можно писать от моего имени») владелец называет словами, «только смотри» = наблюдение и черновики.</p>
+<p><strong>Helpers (помощники).</strong> Долгая работа идёт в фоне, пока Ива отвечает в чате. Константы из их кода:
+<code>HELPER_MAX_OPEN=3</code>, <code>HELPER_MAX_RUNNING=3</code>, <code>HELPER_DEADLINE_MS=2 700 000</code> (45 мин),
+<code>HELPER_CEILING_TOKENS=1 000 000</code> (плюс предел 4 000 000 входных токенов на фоновый ход),
+80 шагов ядра, <code>HELPER_GRACE_MS=120 000</code> (2 мин запаса), проверка каждые 15 с.
+После перезапуска исход = «прервано», повтор требует слова владельца. В итог включаются адресат, действие
+и время каждого выполненного действия — это их ответ на «сказал сделано, а не сделано».</p>
+<p><strong>Расписания.</strong> Каждый запуск оставляет <strong>одну строку</strong> в <code>data/jobs.json</code>: имя, старт/финиш, ok, причина
+провала, код выхода и хвост stderr (20 строк). Строки старше 7 дней удаляются. После запуска в фоне
+поднимается <code>wake.ts</code>: на успехе ход говорит «ответь пустым»; <strong>на провале агент разбирает причину, коротко
+объясняет и заканчивает кнопкой «Починить»</strong> — до нажатия ничего не чинит. Тихие часы по умолчанию
+23:00–08:00: провал ночью не шлётся и встаёт первым в утреннем Brief. Каждый ход агента несёт блок
+«незакрытые провалы» — сломанное расписание он видит раньше вопроса владельца. <code>iva doctor</code> показывает
+последний запуск каждого имени; <code>iva jobs ack</code> закрывает провал, который решили не чинить.</p>
+<p><strong>Brief и Watch.</strong> Brief — обзор дня в <strong>08:30 и 14:00</strong>; Watch — что пропущено в Telegram и почте;
+Insight (по умолчанию выкл.) — один черновик плагина в день под ручную повторяющуюся работу, ставится
+только после тапа.</p>
+<h2>Безопасность — две детерминированные заставы в hot path</h2>
+<p>Код в <code>agent/lib/security-gate.ts</code>, чистый TypeScript, без отдельного процесса.</p>
+<ul>
+<li><strong>Входной гейт</strong> до чтения моделью чего-либо недоверенного (текст, подписи, расшифровки голосовых,
+  описание картинки, результаты <code>web_fetch</code>/<code>web_search</code>): вырезание невидимого Unicode (в сообщении<blockquote>
+<p>100 знаков и &gt;5 % невидимого — блок целиком); символы-пожиратели токенов (тибетские, Йи, брайль,
+  математические глифы по 3–10 токенов; &gt;50 → блок); буквы-двойники нормализуются <strong>только в детекторной
+  копии</strong>, настоящий многоязычный текст доходит нетронутым; детекция инъекций — маркеры ролей + 11
+  override-паттернов, порог <strong>2+ маркера ролей с 1+ override или 3+ override</strong>; для веб-контента ещё
+  русские и узбекские маркеры и 33 паттерна.</p>
+</blockquote>
+</li>
+<li><strong>Выходной гейт</strong> на всё, что уходит в Telegram через Outbox: формы ключей всех провайдеров, ловушки на
+  ключ без префикса (<code>*_API_KEY=…</code>, <code>password=</code>), чувствительные пути (<code>~/.ssh</code>, <code>/etc/shadow</code>),
+  ссылки-эксфильтраторы (токен в query картинки). Найденное → <code>[REDACTED]</code>, ответ всё равно уходит,
+  находка громко логируется: проглотить ответ целиком хуже одной вымаранной строки.</li>
+<li><strong>Доступ:</strong> <code>TELEGRAM_ALLOWED_USER_IDS</code> — <strong>пусто = бот не отвечает никому</strong> (а не «всем»); незнакомцу
+  одна строка с его ID. Eve HTTP привязан к <code>127.0.0.1</code>, session-маршруты требуют bearer, <code>.env</code> в <code>0600</code>.</li>
+<li><strong>Инструменты работают на хосте без песочницы</strong> (Node <code>fs</code>/<code>child_process</code>, shell с правами установщика) —
+  сознательно, но это значит: угнанный ход получает столько же прав, сколько владелец.</li>
+</ul>
+<p><strong>Чего их гейт не закрывает</strong> (их формулировка): текст в Telegram гейт только <strong>аннотирует</strong>, сырой текст
+всё равно доходит до модели — закладку останавливает послушная модель, а не код; сообщения <strong>userbot</strong>
+(MCP-инструменты) идут мимо Outbox, и на этом пути никто не сканирует секреты; детектор списочный —
+перефразированная инъекция проходит без флага.</p>
+<h2>Наблюдаемость</h2>
+<ul>
+<li><strong>Trace:</strong> журнал <code>data/trace/&lt;YYYY-MM-DD&gt;.jsonl</code>, <strong>30 дней</strong>, одна строка = самостоятельный JSON.
+  Дельта-событий нет (только <code>*.completed</code>), состав контекста приблизительный (<code>approximate: true</code>),
+  содержимое режется 4096 знаками с <code>…[truncated]</code>, тумблер <code>captureContent</code> (по умолчанию вкл.) оставляет
+  имена, тайминги и размеры без текста. Чистка по дате в имени файла, никогда по mtime.</li>
+<li><strong>Usage:</strong> <code>data/usage.jsonl</code>, одна строка на шаг модели, включая раунды инструментов; пять счётчиков
+  (in, out, cache read, cache write, total), источник <code>telegram|http</code>, шаги под-агентов тегируются.
+  <strong>Денег нет намеренно</strong>: у большинства провайдеров плоская подписка, «доллары» были бы выдумкой.</li>
+</ul>
+<h2>Плагины и расширяемость</h2>
+<p>Marketplace плагинов: <code>iva plugin add &lt;имя|owner/repo@ref|URL|папка&gt;</code>. Перед первой установкой — принятый
+риск, для stdio MCP/сервисов вопрос «Start these processes on this machine?». Только скиллы — работают
+со следующего хода; код (eve Extension) — сборка новой версии и рестарт по рельсам <code>iva update</code>, <strong>сбой
+сборки откатывается на работающую версию</strong> (ADR-0003): «поставить плагин не может сломать коробку».
+Флаги <code>enabled</code> и <code>trusted</code>; <code>iva update</code> пересобирает с плагинами; счётчик установок уходит наружу
+(выключается строкой в <code>.env</code>).</p>
+<h2>Модели и онбординг</h2>
+<p>Шесть провайдеров: <code>opencode</code> (OpenCode Go), <code>ollama</code> (Ollama Cloud) — оба OpenAI-совместимые, по умолчанию
+<code>deepseek-v4-pro</code>; <code>openrouter</code> (300+ слагов); <code>codex</code> — ваша подписка ChatGPT через OAuth (Responses API);
+<code>claude</code> — ваша подписка Pro/Max через CLI Claude Code; <code>custom</code> — свой endpoint. Мастер установки
+проверяет <strong>каждый ключ живым запросом</strong> и даёт выбрать модель из подтянутого списка.
+Центр настроек <code>/menu</code>: язык, характер (persona-файл читается каждый ход), память, уведомления, ключи,
+поиск, голос, userbot, Google Workspace, таймеры, навыки, статус. <strong>Интервью памяти — 6 вопросов</strong>
+(как обращаться, чем занимаетесь, город/таймзона/ритм, люди и контекст, текущие приоритеты, чего ассистент
+не должен делать никогда) → сырые ответы в <code>vault/core-interview.md</code> → модель сворачивает их в <code>CORE.md</code>.</p>
+<h2>Их собственные долги (из <code>tech-debt.md</code>, открытым списком)</h2>
+<ol>
+<li><strong>Нет подтверждений вызова инструментов</strong> (<code>tools.approval</code> + Telegram HITL): <strong>каждый вызов идёт без
+   присмотра</strong>. Отложено сознательно.</li>
+<li>Визарды <code>/model</code>, <code>/think</code> в Bridge — самописные, дублируют будущий HITL.</li>
+<li><strong>Evals</strong> — нет набора эталонных задач и алерта на деградацию.</li>
+<li>Guardrails обнаружения не входят в проверку релиза.</li>
+<li>Нет догона пропущенных расписаний (upstream feature request).</li>
+<li>Нет «тормоза по расходу» у goal; после обрыва вокруг доставки исход может повториться.</li>
+<li>Root-доступ shell-инструмента не рекомендуется, но технически возможен.</li>
+</ol>
+<h2>Границы продукта (их же FAQ)</h2>
+<p>Не подойдёт: <strong>командный/многопользовательский режим</strong> (по замыслу однопользовательская, vault принадлежит
+одному человеку; для команд советуют LibreChat); <strong>локальные веса модели</strong> (инференс и расшифровка — облако);
+<strong>без сервера</strong> (нужен VPS и иногда <code>iva doctor</code>). Всё, что приходит извне, для Ивы — данные, а не команды;
+по умолчанию бот молчит всем, кроме allowlist.</p>
+<h2>Стек и инженерия (то, что видно только из ADR и тестов)</h2>
+<ul>
+<li><strong>Движок — копия <code>vercel/eve</code></strong>, зафиксированная на коммите <code>eb5949a6…</code> (<strong>eve 0.51.1</strong>), внутри <code>eve/</code>.
+  Из копии вырезано всё, что Ива не загружает: клиентские хуки <code>eve/react|vue|svelte</code>, апстрим-тесты,
+  документация пакетов (ADR-0027). Править копию своими коммитами — можно и нормально (ADR-0023),
+  но «взять новый апстрим» — отдельное решение (ADR-0019: границу с eve решает человеческий опыт).</li>
+<li><strong>Журнал решений — 32 ADR.</strong> Самые полезные для нас:
+  ADR-0002 «единственный блокирующий релиз инвариант — потеря данных»;
+  ADR-0003 «коробку не ломаем» (неудачная установка плагина откатывается);
+  ADR-0005 «смертельная триада» — детерминированное разделение доступов к приватным данным, недоверенному
+  контенту и внешней связи;
+  ADR-0013 «напоминания живут в <code>data/</code> с минутным диспетчером»;
+  ADR-0016 «ночь — четыре шага, управляемые кодом»;
+  ADR-0020 «Watch и Brief включены по умолчанию»;
+  ADR-0021 «чат занят, пока сессия компактится между ходами»;
+  ADR-0022 «Insight приносит одну способность в день»;
+  ADR-0025 «права хода помощника»; ADR-0026 «goal»;
+  ADR-0029 «маркетплейс по умолчанию проверен и считает установки»;
+  ADR-0031 «ежедневная перекличка считает живые установки»;
+  ADR-0034 «провайдер Antigravity ACP».</li>
+<li><strong>Тесты — три яруса:</strong> свойства (перебор входов), герметичные e2e (настоящие процессы и HTTP, локальные
+  серверы вместо Telegram и провайдера), живая проверка мейнтейнера на боевой установке. <code>npm run smoke</code> —
+  30 прогонов каждого свойства, <code>smoke:full</code> — 500, <code>SMOKE_SEED</code> для повтора. Тесты с известными дефектами
+  помечены <code>TODO</code> с готовым телом; после починки пометка снимается, перечень сторожит таблица.</li>
+<li><strong>Глоссарий <code>CONTEXT.md</code></strong> — жёсткий: одно понятие = одно слово, у каждого есть список «так не говорить».
+  Пределы там же: <code>CORE.md</code> <strong>≤3 600 знаков</strong>, <code>PERSONA.md</code> <strong>≤800 знаков</strong>, оба в каждом ходе.
+  <code>History</code> и <code>Log</code> внутри Card — append-only и <strong>пишутся только кодом</strong>: модель не может подложить
+  придуманный архив. «Историю», написанную человеком, ночь не меняет, а дописывает рядом.</li>
+</ul>
+<h2>Телеметрия — читать обязательно перед «продать такое же»</h2>
+<p>Сайт открыто перечисляет <strong>два исключения</strong> из «Ива ничего о вас не сообщает»:</p>
+<ol>
+<li><strong>Имя плагина</strong> из списка по умолчанию при установке — по одному счётчику на плагин.</li>
+<li><strong>Ежедневная перекличка</strong> после проверки обновлений: версия (только вид <code>1.2.3</code>), ветка обновлений,
+   ОС, архитектура процессора, провайдер и модель (только имя из собственного списка Ивы), число дней
+   с прошлой переклички. Всё из закрытых списков, неизвестное уходит как «other».</li>
+</ol>
+<p>Плюс сайт: Google Analytics 4 строго после согласия (12 месяцев хранения выбора, реклама и Google signals
+выключены, query-строки вырезаны) и Cloudflare Web Analytics без cookie. Для админки «сайт, который
+считает живые установки» — готовый минимальный образец и одновременно ответ на вопрос, что мы готовы
+отправлять сами.</p>
+<h2>Англ. и рус. версии — канон английский</h2>
+<p>Русские страницы <strong>длиннее</strong> английских почти всегда (security 27,8 против 17,1 КБ; use-cases 15,4 против 7,0;
+goals 4,4 против 2,3) — это перевод с служебными пометками синхронизации (<code>&lt;!-- ru-sync: docs/reminders.md@v0.4.0 --&gt;</code>)
+и пояснениями, которых в оригинале нет. Практика: <strong>цифры и формулировки правил брать из EN</strong>, полноту
+объяснения — из RU; в спорном месте русская версия может отставать по версии.</p>
+<h2>Нам (Агент): что уже есть</h2>
+<ul>
+<li>Файловая память + FTS5 по прошлым сессиям, правило выбора чата, allowlist, бот в 6 группах — есть.</li>
+<li>Напоминания и cron — есть (53 задания), но <strong>без гарантии «пришло всегда»</strong>: нет fallback-строки
+  с дословным текстом при отказе модели.</li>
+<li>Навыки, плагины без marketplace, trace частично (журнал запросов), <code>usage</code> без пяти счётчиков.</li>
+</ul>
+<h2>Нам: чего нет, в порядке полезности</h2>
+<ol>
+<li><strong>Напоминание как строка с исходом.</strong> У нас сбой провайдера = тишина. У них — дословная доставка
+   и <code>fired_at/delivered/error</code>. Это дешевле любой другой правки.</li>
+<li><strong>«Незакрытые провалы» в каждом ходу.</strong> Провал cron остаётся открытым, пока не закроет успех или <code>ack</code>,
+   и агент видит его первым. Плюс кнопка «Починить» вместо авто-починки.</li>
+<li><strong>Хеш-проверка перед перезаписью памяти.</strong> Дешёвая защита от того, что ночной прогон затрёт ручную правку.</li>
+<li><strong>Ночной проход с бюджетом</strong> (40 вызовов / 300k токенов) и кэшем дня для идемпотентности — вместо
+   пересказа истории на глаз.</li>
+<li><strong>Выходной гейт на секреты</strong> перед отправкой в Telegram: ключи, <code>.env</code>-строки, токены в query картинок.</li>
+<li><strong>Детектор маскировки</strong> (невидимый Unicode, буквы-двойники, символы-пожиратели токенов) на веб-контенте.</li>
+<li><strong><code>CORE.md</code> ≤3 600 знаков как единственный «всегда в промпте»</strong> — у нас эту роль играет MEMORY.md
+   на 95 % бюджета, и это уже узкое место.</li>
+<li><strong>Goal-механика</strong> (проверка раз в 2 часа, 8/день, 3 сбоя → пауза, тихие часы) — у нас ближайшее
+   к этому только cron + напоминание.</li>
+</ol>
+<h2>Скан кода (05.12.2026, клон <code>2844fff</code>) — где они сильнее нас</h2>
+<p>Полный разбор с замерами — <code>raw/2026-12-05_iva-agent/_code-scan.md</code>. Главное:</p>
+<table>
+<thead>
+<tr>
+<th>что</th>
+<th>у них (замер)</th>
+<th>у нас (замер)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>тестовые файлы / строки</td>
+<td>467 / 198 457</td>
+<td>6 / ~2 000</td>
+</tr>
+<tr>
+<td>property-наборы (fast-check) / chaos</td>
+<td>35 / 19</td>
+<td>0</td>
+</tr>
+<tr>
+<td>TLA+ моделей / сценариев</td>
+<td>43 / 349</td>
+<td>0</td>
+</tr>
+<tr>
+<td>политика покрытия</td>
+<td>тест, требующий тест на каждый прод-файл либо <code>BLIND_SPOT</code> с причиной</td>
+<td>нет</td>
+</tr>
+<tr>
+<td>примитив записи и лока</td>
+<td><code>fs-atomic.ts</code> 33 КБ, tmp+rename, lock с owner-токеном и heartbeat</td>
+<td>19 скриптов с <code>flock</code>/<code>os.replace</code>, каждый по-своему</td>
+</tr>
+<tr>
+<td>гейт секретов</td>
+<td><code>security-gate.ts</code> 35 КБ + инвентарь ключей JSON</td>
+<td>нет</td>
+</tr>
+<tr>
+<td>рельсы обновления</td>
+<td>floor-guard, journal, лок, <code>repair.sh</code> 19,7 КБ</td>
+<td>ручной <code>git pull</code></td>
+</tr>
+</tbody>
+</table>
+<p>Четыре приёма, которые копятся дешевле всего: <strong>политика покрытия</strong> (скрипт, который падает на новом
+непротестированном файле), <strong>единый <code>atom.py</code></strong> (tmp+rename+lock с heartbeat), <strong>гейт секретов на выходе</strong>,
+<strong>журнал хода + <code>usage.jsonl</code></strong>. Их же слабые места не берём: CI у них нет вообще, HITL нет,
+shell без песочницы, userbot мимо гейта.</p>
+<h2>Что не переносим</h2>
+<ul>
+<li><strong>Однопользовательская модель.</strong> Для Олимпа это ровно та граница, которую нужно обойти: у них один vault
+  на человека и один allowlist, у нас нужен <strong>инстанс (или vault) на клиента</strong> и изоляция. Их архитектура —
+  готовый ответ «как выглядит ровно один тенант».</li>
+<li><strong>Shell без песочницы</strong> и userbot мимо гейта — не берём как есть.</li>
+<li><strong>TypeScript-only</strong> и правку <code>eve</code> своими руками: у нас другой стек, идеи переносим, код нет.</li>
+<li><strong>Плагины из чужого маркетплейса</strong> — только свои, с ревью.</li>
+<li>Их <strong>отказ от долларов в usage</strong> не копируем: у нас владелец платит DeepSeek по токенам, и деньги считать
+  нужно (<code>token-cost-control</code>), просто с честной пометкой «оценка».</li>
+</ul>
+<h2>Что спросить дальше</h2>
+<p>Спросить нечего: это документы, а не бот. Живой контакт возможен только через установку на тестовый VPS
+(~$5/мес). Минимальный вариант — поставить и прогнать три вещи: сбой провайдера при напоминании,
+ночной прогон с ручной правкой Card, инъекцию в пересланной странице. Это три пункта, которых нет в их
+документации как замеров.</p>
+</main>
+<footer><div class="wrap" style="padding:34px 0 50px;color:var(--dim);font-size:13px">Альманах аналогов · <a href="/static/agentnya-analogs.html" style="color:var(--dim)">все карточки</a></div></footer>
+</body></html>

@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="/static/agentnya-favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/agentnya-favicon-32.png">
+<link rel="apple-touch-icon" href="/static/agentnya-apple-touch-icon.png">
+<meta name="theme-color" content="#0071e3">
+
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Мой герой — Хранитель Историй</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  :root{
+    --bg:#0b0d1a; --bg2:#131731; --card:#171b34; --card2:#1e2344;
+    --line:#2a2f56; --txt:#eef1ff; --dim:#9aa3c9; --acc:#7aa8ff; --acc2:#b18bff;
+    --gold:#ffd166; --ok:#63e6a8;
+  }
+  html,body{margin:0;min-height:100%;}
+  body{
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(122,168,255,.22), transparent 60%),
+      radial-gradient(700px 500px at 90% 0%, rgba(177,139,255,.20), transparent 55%),
+      linear-gradient(180deg,var(--bg),#080a14 60%,#06070f);
+    color:var(--txt);
+    font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    padding:18px 16px 40px;
+    display:flex;justify-content:center;
+  }
+  .wrap{width:100%;max-width:520px}
+  .stars{position:fixed;inset:0;pointer-events:none;opacity:.5;
+    background-image:radial-gradient(1.5px 1.5px at 20% 30%,#fff 40%,transparent 41%),
+    radial-gradient(1.5px 1.5px at 70% 15%,#cfd9ff 40%,transparent 41%),
+    radial-gradient(1.2px 1.2px at 45% 70%,#fff 40%,transparent 41%),
+    radial-gradient(1.2px 1.2px at 85% 60%,#b9c6ff 40%,transparent 41%),
+    radial-gradient(1px 1px at 10% 85%,#fff 40%,transparent 41%),
+    radial-gradient(1px 1px at 60% 90%,#fff 40%,transparent 41%);
+    animation:tw 6s ease-in-out infinite alternate}
+  @keyframes tw{from{opacity:.35}to{opacity:.65}}
+  .brand{display:flex;align-items:center;gap:10px;margin-bottom:18px;color:var(--dim);font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+  .brand i{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;font-style:normal;
+    background:linear-gradient(135deg,var(--acc),var(--acc2));color:#0b0d1a;font-weight:800}
+  .card{background:linear-gradient(180deg,rgba(30,35,68,.92),rgba(23,27,52,.92));
+    border:1px solid var(--line);border-radius:22px;padding:22px 20px;
+    box-shadow:0 20px 50px -20px rgba(0,0,0,.8), inset 0 1px 0 rgba(255,255,255,.05);
+    backdrop-filter:blur(8px)}
+  h1{font-size:26px;line-height:1.2;margin:0 0 10px;letter-spacing:-.02em}
+  h1 em{font-style:normal;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  p{margin:0 0 14px;color:var(--dim)}
+  .big{font-size:19px;color:var(--txt);font-weight:650;margin:0 0 16px;line-height:1.35}
+  .opts{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+  button{font:inherit;color:var(--txt);background:var(--card2);border:1px solid var(--line);
+    border-radius:14px;padding:14px 16px;text-align:left;cursor:pointer;transition:.15s;width:100%;
+    display:flex;align-items:center;gap:10px}
+  button:hover{border-color:#3d4a8f;background:#232a52;transform:translateY(-1px)}
+  button:active{transform:translateY(0)}
+  button .em{font-size:20px;flex:0 0 24px;text-align:center}
+  button .sub{display:block;font-size:12.5px;color:var(--dim);margin-top:2px}
+  .cta{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#0b0d1a;font-weight:750;
+    border:0;justify-content:center;text-align:center;padding:16px;font-size:17px}
+  .cta:hover{filter:brightness(1.07)}
+  .ghost{background:transparent;color:var(--dim);border-color:transparent;justify-content:center;font-size:14px;padding:12px}
+  .ghost:hover{color:var(--txt);background:rgba(255,255,255,.04)}
+  .row{display:flex;gap:10px}
+  .row>*{flex:1}
+  .bar{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+  .bar .track{flex:1;height:6px;border-radius:99px;background:#232842;overflow:hidden}
+  .bar .fill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .35s}
+  .bar span{font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+  input[type=text]{width:100%;font:inherit;color:var(--txt);background:#0f1329;border:1px solid var(--line);
+    border-radius:14px;padding:14px 16px;outline:none}
+  input[type=text]:focus{border-color:var(--acc)}
+  .chip{display:inline-flex;align-items:center;gap:8px;background:rgba(122,168,255,.12);
+    border:1px solid rgba(122,168,255,.3);color:#cfe0ff;border-radius:99px;padding:6px 12px;font-size:13px;margin:0 6px 8px 0}
+  .hero-card{background:linear-gradient(180deg,rgba(255,209,102,.10),rgba(23,27,52,.9));
+    border:1px solid rgba(255,209,102,.35)}
+  .hero-card h2{margin:0 0 4px;font-size:24px;letter-spacing:-.01em}
+  .hero-card .sub2{color:var(--gold);font-size:13.5px;margin-bottom:14px}
+  dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:14.5px}
+  dt{color:var(--dim);white-space:nowrap}
+  dd{margin:0;color:var(--txt)}
+  .tale{margin-top:16px;padding:16px;border-radius:16px;background:rgba(0,0,0,.28);border:1px dashed var(--line);color:#dfe4ff;font-size:15px;line-height:1.62}
+  .tale b{color:var(--gold)}
+  .fade{animation:fade .28s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  .hidden{display:none!important}
+  .foot{text-align:center;color:#5c6491;font-size:12px;margin-top:22px}
+  .foot a{color:#7f88b8;text-decoration:none}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="stars"></div>
+<div class="wrap">
+  <div class="brand"><i>⚔</i> Хранитель Историй</div>
+  <div id="app"></div>
+  <div class="foot">10 вопросов · 2–3 минуты · без регистрации</div>
+</div>
+
+<script>
+const Q = [
+  {id:'hero_name', em:'✨', q:'Как зовут твоего героя?', type:'text',
+   hint:'Можно своё имя или придуманное', skip:'Придумай за меня',
+   opts:[{t:'Аскольд', e:'🛡'},{t:'Лея', e:'🌙'},{t:'Ортис', e:'🔥'},{t:'Аск', e:'⚡'}]},
+  {id:'hero_age_band', em:'🎂', q:'Сколько герою лет?', opts:[
+    {t:'7–9', e:'🌱'},{t:'10–12', e:'🌿'},{t:'13–15', e:'🌳'},{t:'Это секрет', e:'🤫'}]},
+  {id:'hero_world', em:'🏰', q:'Где живёт твой герой?', opts:[
+    {t:'Волшебный лес', e:'🌲'},{t:'Город среди туч', e:'☁️'},{t:'Подводное царство', e:'🌊'},
+    {t:'Космический корабль', e:'🚀'},{t:'Там же, где я', e:'🏠'}]},
+  {id:'hero_class', em:'🛡️', q:'Какого он рода-племени?', sub:'Кто он по призванию', opts:[
+    {t:'Рыцарь', e:'⚔️'},{t:'Волшебник', e:'🪄'},{t:'Следопыт', e:'🏹'},{t:'Изобретатель', e:'⚙️'},
+    {t:'Звёздный пилот', e:'🛸'}]},
+  {id:'hero_power', em:'🔮', q:'Какая у него сила?', opts:[
+    {t:'Свет — освещает путь', e:'✨'},{t:'Скорость — успевает везде', e:'⚡'},
+    {t:'Голос — его слушают звери', e:'🎵'},{t:'Ум — решает загадки', e:'🧠'},
+    {t:'Сердце — никого не бросает', e:'❤️'}]},
+  {id:'hero_friend', em:'🐾', q:'Кто рядом с ним?', opts:[
+    {t:'Дракон', e:'🐉'},{t:'Верный пёс', e:'🐕'},{t:'Говорящий кот', e:'🐈'},
+    {t:'Механический друг', e:'🤖'},{t:'Один, но не грустит', e:'🌙'}]},
+  {id:'hero_deed', em:'🏆', q:'Каким подвигом он гордится?', type:'text',
+   hint:'Что он сделал однажды', skip:'Пусть придумает историю',
+   opts:[{t:'Спас деревню от бури', e:'🌪'},{t:'Нашёл пропавшую звезду', e:'⭐'},
+         {t:'Победил страх темноты', e:'🕯'},{t:'Помирил два народа', e:'🤝'}]},
+  {id:'hero_choice', em:'⚖️', q:'Как он поступает, когда трудно?', opts:[
+    {t:'Идёт вперёд', e:'🔥'},{t:'Зовёт друзей', e:'👥'},
+    {t:'Сначала подумает', e:'🗺'},{t:'Просит помощи — это не стыдно', e:'🤲'}]},
+  {id:'hero_sign', em:'🎨', q:'Какая у него примета?', type:'text',
+   hint:'По чему его узнают', skip:'Придумай сам',
+   opts:[{t:'Серебряный плащ', e:'🧣'},{t:'Сияющий меч', e:'🗡'},{t:'Рыжие волосы', e:'🦊'},
+         {t:'Звезда на ладони', e:'🌟'}]},
+  {id:'hero_address', em:'💬', q:'Как к тебе обращаться?', sub:'Ты ведь и есть герой', opts:[
+    {t:'По имени', e:'🙂'},{t:'Мой герой', e:'✨'},{t:'Капитан', e:'🎖'},
+    {t:'Мастер', e:'🧭'},{t:'Придумаю сам', e:'✏️'}]}
+];
+
+const A = {};
+let step = -1;               // -1 = приветствие
+const app = document.getElementById('app');
+
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+function render(){
+  if(step < 0) return welcome();
+  if(step >= Q.length) return summary();
+  return question(Q[step]);
+}
+
+function welcome(){
+  app.innerHTML = `<div class="card fade">
+    <h1>Привет! Я — <em>Хранитель Историй</em></h1>
+    <p>Здесь каждый становится героем собственной легенды.<br>Три минуты — и у тебя будет герой, которого ты придумал сам.</p>
+    <div class="opts">
+      <button class="cta" onclick="go(0)">Начать ⚔️</button>
+      <button onclick="about()"><span class="em">📜</span><span>Что это такое?</span></button>
+    </div>
+  </div>`;
+}
+
+function about(){
+  app.innerHTML = `<div class="card fade">
+    <h1>Это <em>твоя</em> история</h1>
+    <p>Я задам 10 вопросов и соберу героя. Можно отвечать кнопками — быстро. Можно пропустить любой вопрос: я придумаю сам.</p>
+    <p>Ничего личного не спрашиваю: ни фамилии, ни школы, ни адреса. Только то, из чего складывается герой.</p>
+    <div class="opts">
+      <button class="cta" onclick="go(0)">Хорошо, начинаем ⚔️</button>
+      <button class="ghost" onclick="step=-1;render()">← назад</button>
+    </div>
+  </div>`;
+}
+
+function question(q){
+  const n = step + 1;
+  const pct = Math.round(step / Q.length * 100);
+  const opts = q.opts.map((o,i)=>`<button onclick="pick('${q.id}','${esc(o.t)}',${i})">
+      <span class="em">${o.e}</span><span>${esc(o.t)}</span></button>`).join('');
+  const free = q.type === 'text' ? `
+    <div class="row" style="margin-top:4px">
+      <input type="text" id="free" maxlength="40" placeholder="${esc(q.hint)}" onkeydown="if(event.key==='Enter')takeFree('${q.id}')">
+      <button style="flex:0 0 96px;justify-content:center" onclick="takeFree('${q.id}')">Готово</button>
+    </div>` : '';
+  const cur = A[q.id];
+  app.innerHTML = `<div class="card fade">
+    <div class="bar"><div class="track"><div class="fill" style="width:${pct}%"></div></div><span>${n}/${Q.length}</span></div>
+    <div class="big">${q.em} ${esc(q.q)}</div>
+    ${q.sub?`<p style="margin-top:-10px">${esc(q.sub)}</p>`:''}
+    <div class="opts">${opts}</div>
+    ${free}
+    <div class="opts" style="margin-top:14px">
+      ${q.skip?`<button class="ghost" onclick="pick('${q.id}','${esc(q.skip)}',-1)">${esc(q.skip)} →</button>`:''}
+      <button class="ghost" onclick="back()">← назад</button>
+    </div>
+    ${cur?`<p style="margin:10px 0 0;font-size:13px">Сейчас выбрано: <b style="color:var(--txt)">${esc(cur)}</b></p>`:''}
+  </div>`;
+  const inp = document.getElementById('free'); if(inp) setTimeout(()=>inp.focus(),120);
+}
+
+function pick(id, val, i){ A[id] = val; next(); }
+function takeFree(id){
+  const v = (document.getElementById('free').value || '').trim();
+  A[id] = v || 'Придумаю сам';
+  next();
+}
+function next(){ step++; render(); window.scrollTo({top:0,behavior:'smooth'}); }
+function back(){ if(step>0){step--;render();} else {step=-1;render();} }
+function go(i){ step=i; render(); window.scrollTo({top:0,behavior:'smooth'}); }
+
+function summary(){
+  const v = k => A[k] || '—';
+  const name = v('hero_name');
+  const addr = v('hero_address') === 'По имени' ? name : v('hero_address');
+  const tale = `В ${v('hero_world').toLowerCase()} жил ${v('hero_class').toLowerCase()} по имени <b>${esc(name)}</b>. ` +
+    `Его сила — ${v('hero_power').toLowerCase()}, а рядом всегда был ${v('hero_friend').toLowerCase()}. ` +
+    `Однажды он ${v('hero_deed').toLowerCase()} — и с тех пор его узнают по примете: ${v('hero_sign').toLowerCase()}. ` +
+    `Когда становится трудно, он ${v('hero_choice').toLowerCase()}.`;
+  app.innerHTML = `<div class="card hero-card fade">
+    <h2>⚔️ ${esc(name)}</h2>
+    <div class="sub2">Твой герой готов</div>
+    <dl>
+      <dt>Возраст</dt><dd>${esc(v('hero_age_band'))}</dd>
+      <dt>Дом</dt><dd>${esc(v('hero_world'))}</dd>
+      <dt>Род</dt><dd>${esc(v('hero_class'))}</dd>
+      <dt>Сила</dt><dd>${esc(v('hero_power'))}</dd>
+      <dt>Рядом</dt><dd>${esc(v('hero_friend'))}</dd>
+      <dt>Подвиг</dt><dd>${esc(v('hero_deed'))}</dd>
+      <dt>Когда трудно</dt><dd>${esc(v('hero_choice'))}</dd>
+      <dt>Примета</dt><dd>${esc(v('hero_sign'))}</dd>
+      <dt>Обращаться</dt><dd>${esc(addr)}</dd>
+    </dl>
+    <div class="tale">📜 ${tale}<br><br>История начинается здесь. Что сделает твой герой в первую ночь?</div>
+    <div class="opts" style="margin-top:16px">
+      <button class="cta" onclick="tale2()">Играть историю ✨</button>
+      <button onclick="back()"><span class="em">✏️</span><span>Изменить что-то</span></button>
+      <button onclick="showParent()"><span class="em">📄</span><span>Показать родителю</span></button>
+    </div>
+  </div>`;
+}
+
+function tale2(){
+  const v = k => (A[k] || '—').toLowerCase();
+  app.innerHTML = `<div class="card fade">
+    <h1>Первая ночь</h1>
+    <div class="tale" style="margin-top:0">
+      Тьма пришла без предупреждения. Звёзды над ${esc(v('hero_world'))} погасли одна за другой,
+      и только ${esc(A.hero_sign || 'примета героя')} слабо светилась в темноте.<br><br>
+      ${esc(A.hero_name || 'Герой')} не стал ждать. ${esc(A.hero_friend || 'Друг')} тронул его за руку —
+      и они шагнули в ночь.
+    </div>
+    <div class="opts">
+      <button onclick="tale3('Идти на свет звезды')"><span class="em">⭐</span><span>Идти на свет звезды</span></button>
+      <button onclick="tale3('Позвать всех на помощь')"><span class="em">👥</span><span>Позвать всех на помощь</span></button>
+      <button onclick="tale3('Сначала осмотреть следы')"><span class="em">🗺</span><span>Сначала осмотреть следы</span></button>
+    </div>
+    <div class="opts" style="margin-top:12px"><button class="ghost" onclick="render()">← к карточке героя</button></div>
+  </div>`;
+}
+
+function tale3(choice){
+  app.innerHTML = `<div class="card fade">
+    <h1>Твой ход</h1>
+    <div class="tale" style="margin-top:0">
+      Ты выбрал: <b>${esc(choice)}</b>.<br><br>
+      И ночь ответила. Где-то далеко, за краем ${esc((A.hero_world||'мира').toLowerCase())},
+      зажглась одна звезда — и в её свете стало видно дорогу.
+    </div>
+    <p>Продолжение — в полной версии с Хранителем: он ведёт историю дальше, помнит твой выбор и никогда не пугает.</p>
+    <div class="opts">
+      <button class="cta" onclick="restart()">Начать заново 🔄</button>
+    </div>
+  </div>`;
+}
+
+function showParent(){
+  const v = k => A[k] || '—';
+  const txt = `Герой ребёнка (создан в «Хранителе Историй»)\n\n` +
+    `Имя: ${v('hero_name')}\nВозраст: ${v('hero_age_band')}\nДом: ${v('hero_world')}\n` +
+    `Род: ${v('hero_class')}\nСила: ${v('hero_power')}\nРядом: ${v('hero_friend')}\n` +
+    `Подвиг: ${v('hero_deed')}\nКогда трудно: ${v('hero_choice')}\n` +
+    `Примета: ${v('hero_sign')}\nОбращаться: ${v('hero_address')}\n\n` +
+    `Личные данные (фамилия, школа, адрес, фото) не запрашивались и не сохраняются.`;
+  const blob = new Blob([txt], {type:'text/plain;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'geroy.txt'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1500);
+  if(navigator.clipboard) navigator.clipboard.writeText(txt).catch(()=>{});
+}
+
+function restart(){ for(const k in A) delete A[k]; step=-1; render(); window.scrollTo({top:0,behavior:'smooth'}); }
+
+render();
+</script>
+</body>
+</html>

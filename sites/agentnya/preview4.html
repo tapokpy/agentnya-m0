@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Агентня · образец оформления W03</title>
+<link rel="stylesheet" href="/static/agentnya-theme4.css?v=4">
+<style>
+  .bar{background:var(--card);border-bottom:1px solid var(--line);font-size:13px;color:var(--dim)}
+  .bar .wrap{display:flex;gap:14px;align-items:center;min-height:38px;flex-wrap:wrap}
+  .bar b{color:var(--txt)}
+</style>
+</head>
+<body>
+<div class="bar"><div class="wrap"><b>Образец оформления</b><span>вариант 4 · дружелюбный персональный помощник</span><span>не публичная страница</span></div></div>
+
+<header><div class="wrap">
+  <a class="logo" href="#"><span class="mk"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2C574C" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M4.5 12h3M16.5 12h3"/></svg></span><span>Агентня</span></a>
+  <nav><a href="#skills">Навыки</a><a href="#pilot">Пилот</a><a href="#plans">Тарифы</a></nav>
+</div></header>
+
+<!-- H01 -->
+<div class="hero"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Ваш личный <span class="nw">AI-ассистент</span></h1>
+      <p class="lead">Знакомится с вами, понимает ваши задачи, помогает в работе и жизни.</p>
+      <div class="chatbox" id="chatbox">
+        <form class="row" id="cf">
+          <input id="ci" type="text" autocomplete="off" aria-label="Вопрос об агенте"
+                 placeholder="Спросите всё, что хотите узнать об агенте…">
+          <button type="submit">Спросить</button>
+        </form>
+        <div class="chips" id="chips">
+          <button type="button" data-q="Чем агент поможет в работе?">Работа</button>
+          <button type="button" data-q="Чем агент поможет в бизнесе?">Бизнес</button>
+          <button type="button" data-q="Чем агент поможет в обучении?">Обучение</button>
+          <button type="button" data-q="Чем агент поможет в личных делах?">Личные дела</button>
+        </div>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+    <div class="illus" aria-hidden="true">
+      <svg viewBox="0 0 220 220" role="img">
+        <circle cx="110" cy="112" r="96" fill="#E4EFE9"/>
+        <circle cx="186" cy="46" r="9" fill="#F4E9D4"/>
+        <circle cx="30" cy="150" r="7" fill="#EBE6F3"/>
+        <circle cx="176" cy="176" r="6" fill="#E2ECF4"/>
+        <!-- антенна -->
+        <path d="M110 40v-12" stroke="#548B7D" stroke-width="5" stroke-linecap="round"/>
+        <circle cx="110" cy="24" r="7" fill="#548B7D"/>
+        <!-- голова -->
+        <rect x="56" y="40" width="108" height="84" rx="30" fill="#FFFFFF" stroke="#DFE5DF" stroke-width="2"/>
+        <rect x="42" y="70" width="12" height="26" rx="6" fill="#CFE0D7"/>
+        <rect x="166" y="70" width="12" height="26" rx="6" fill="#CFE0D7"/>
+        <circle cx="88" cy="80" r="7.5" fill="#25332F"/>
+        <circle cx="132" cy="80" r="7.5" fill="#25332F"/>
+        <circle cx="90.5" cy="77.5" r="2.4" fill="#FFFFFF"/>
+        <circle cx="134.5" cy="77.5" r="2.4" fill="#FFFFFF"/>
+        <path d="M94 100c5 6 27 6 32 0" stroke="#548B7D" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+        <circle cx="72" cy="98" r="5" fill="#F2C9C9" opacity=".75"/>
+        <circle cx="148" cy="98" r="5" fill="#F2C9C9" opacity=".75"/>
+        <!-- тело -->
+        <rect x="70" y="132" width="80" height="62" rx="24" fill="#FFFFFF" stroke="#DFE5DF" stroke-width="2"/>
+        <rect x="86" y="150" width="48" height="8" rx="4" fill="#E4EFE9"/>
+        <rect x="94" y="166" width="32" height="8" rx="4" fill="#E4EFE9"/>
+        <rect x="52" y="140" width="14" height="34" rx="7" fill="#FFFFFF" stroke="#DFE5DF" stroke-width="2"/>
+        <rect x="154" y="140" width="14" height="34" rx="7" fill="#FFFFFF" stroke="#DFE5DF" stroke-width="2"/>
+      </svg>
+    </div>
+  </div>
+
+  <div class="chatbox" style="margin-top:22px;max-width:620px">
+    <h3 style="margin:0 0 6px">Получите своего агента</h3>
+    <p style="font-size:14.8px;color:var(--dim);margin:0 0 14px">Персональный помощник, который знает ваши задачи и проекты.</p>
+    <a class="btn" href="#pilot">Получить своего агента</a>
+    <p style="font-size:14px;color:var(--dim);margin:12px 0 0">Сам агент бесплатный. Только токены по предоплате.</p>
+  </div>
+</div></div>
+
+<!-- H06 -->
+<section class="hb" id="pilot"><div class="wrap">
+  <div class="pilot">
+    <div class="kicker"><span class="kn">06</span>Пилотная программа</div>
+    <h2>Станьте одним из первых пользователей</h2>
+    <p class="sub" style="margin-bottom:0">Попробуйте собственного AI-ассистента в реальной работе и помогите сделать его лучше.</p>
+    <div class="pstats">
+      <div class="pstat"><b>30 дней</b><span>Тестирование</span></div>
+      <div class="pstat"><b>4 участника</b><span>Первый пилот</span></div>
+      <div class="pstat"><b>Только токены</b><span>По предоплате</span></div>
+    </div>
+    <p class="pnote">Сам агент предоставляется бесплатно. Оплачиваются только токены по предоплате, из пополненного баланса; при исчерпании остатка работа приостанавливается.</p>
+    <div class="cta">
+      <button class="btn" type="button">Подать заявку на пилот</button>
+      <small>Заявка — это разговор в чате: без оплаты и без передачи данных.</small>
+    </div>
+    <div class="mm"><small>Ваш агент · 19:00</small>Чем я сегодня помог? Что было неудобно? Чего тебе не хватает? Можно ответить одним голосовым.</div>
+  </div>
+</div></section>
+
+<!-- H09 -->
+<section class="hb" id="skills"><div class="wrap">
+  <div class="kicker"><span class="kn">09</span>Навыки</div>
+  <h2>Навыки для работы и жизни</h2>
+  <p class="sub">Выберите, чем вам должен помогать агент.</p>
+  <div class="skills">
+    <div class="sk work" role="button" tabindex="0"><div class="sic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="M9 7V5.5A1.5 1.5 0 0 1 10.5 4h3A1.5 1.5 0 0 1 15 5.5V7M3 12h18"/></svg></div>
+      <b>Работа и бизнес</b><p>Клиенты, сделки, документы</p></div>
+    <div class="sk home" role="button" tabindex="0"><div class="sic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg></div>
+      <b>Быт и семья</b><p>Покупки, планы, напоминания</p></div>
+    <div class="sk study" role="button" tabindex="0"><div class="sic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4z"/><path d="M20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z"/></svg></div>
+      <b>Обучение</b><p>Знания, языки, конспекты</p></div>
+    <div class="sk leisure" role="button" tabindex="0"><div class="sic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 13 3 11V9l7 1 3-6 2 .6-1 5.4 6 2.4v2l-6-1-2 4 3 1v1l-4-1-4 1v-1l3-1z"/></svg></div>
+      <b>Отдых и увлечения</b><p>Путешествия и досуг</p></div>
+  </div>
+</div></section>
+
+<!-- образец карточки навыка -->
+<section class="hb" id="plans"><div class="wrap">
+  <div class="kicker"><span class="kn">04</span>Образец карточки навыка</div>
+  <h2>Так карточки выглядят на странице навыков</h2>
+  <p class="sub">Тот же стиль, что на главной: мягкая поверхность, шалфейный акцент, кнопка внизу.</p>
+  <div class="ncard">
+    <div class="nhead"><span class="id">A01</span><span class="st">Готова к настройке</span></div>
+    <h3>Новая сделка</h3>
+    <p>Когда в CRM появляется сделка, агент собирает карточку клиента и готовит следующий шаг.</p>
+    <ul>
+      <li>Проверяет заполненность полей и подсказывает пропуски.</li>
+      <li>Готовит письмо-знакомство и список вопросов.</li>
+      <li>Ставит задачу ответственному — после подтверждения.</li>
+    </ul>
+    <div class="q"><span>Пример:</span> «По сделке вчера пришла заявка — что делать дальше?»</div>
+    <a class="btn small" href="#skills">Скопировать промпт</a>
+  </div>
+</div></section>
+
+<section class="hb"><div class="wrap">
+  <div class="kicker"><span class="kn">·</span>Палитра</div>
+  <h2>Токены цвета</h2>
+  <p class="sub">Один набор переменных на весь сайт. Контраст проверен по WCAG AA для текста и кнопок.</p>
+  <div class="pal">
+    <div class="sw" style="background:#FAF9F6"><b>Фон</b><code>#FAF9F6</code></div>
+    <div class="sw" style="background:#FFFFFF"><b>Карточки</b><code>#FFFFFF</code></div>
+    <div class="sw" style="background:#548B7D;color:#fff"><b>Акцент</b><code style="color:#fff">#548B7D</code></div>
+    <div class="sw" style="background:#356B5E;color:#fff"><b>Кнопки</b><code style="color:#fff">#356B5E</code></div>
+    <div class="sw" style="background:#E4EFE9"><b>Мягкий зелёный</b><code>#E4EFE9</code></div>
+    <div class="sw" style="background:#F4E9D4"><b>Песочный</b><code>#F4E9D4</code></div>
+    <div class="sw" style="background:#EBE6F3"><b>Лавандовый</b><code>#EBE6F3</code></div>
+    <div class="sw" style="background:#E2ECF4"><b>Голубой</b><code>#E2ECF4</code></div>
+    <div class="sw" style="background:#25332F;color:#fff"><b>Текст</b><code style="color:#fff">#25332F</code></div>
+    <div class="sw" style="background:#53645E;color:#fff"><b>Вторичный</b><code style="color:#fff">#53645E</code></div>
+    <div class="sw" style="background:#DFE5DF"><b>Рамки</b><code>#DFE5DF</code></div>
+    <div class="sw" style="background:#8A5A12;color:#fff"><b>Предупреждение</b><code style="color:#fff">#8A5A12</code></div>
+  </div>
+</div></section>
+
+<script>
+var KB=[
+ [/работ|бизнес|продаж|сделк|клиент/i,'Для работы: почта и календарь, документы и коммерческие предложения, сделки и клиенты, сводки по проектам. Смотреть каталог навыков →'],
+ [/обучен|язык|конспект/i,'Для обучения: конспекты из документов и голосовых, объяснение сложных тем простыми словами, тренировка языков и проверка знаний.'],
+ [/личн|быт|семь|покупк|напомин/i,'Для личных дел: списки покупок, меню на неделю, семейные события и напоминания. Всё в том же Telegram.'],
+ [/цена|токен|оплат|стоит/i,'Сам агент бесплатный, оплачиваются только токены по предоплате. Суммы пока согласуются — обещать безлимит нельзя.'],
+ [/пилот|участв/i,'Пилот: 30 дней, четыре участника, оплата только токенов из предоплаченного баланса.']
+];
+var box=document.getElementById('chatbox'),log=document.getElementById('log'),inp=document.getElementById('ci');
+function add(t,cls){var d=document.createElement('div');d.className='m '+cls;d.textContent=t;log.appendChild(d);log.scrollTop=log.scrollHeight;return d;}
+function reply(q){
+  box.classList.add('open');
+  for(var i=0;i<KB.length;i++){if(KB[i][0].test(q)){add(KB[i][1],'bot');return;}}
+  var d=add('Уточните, пожалуйста: работа, обучение, личные дела, пилот или оплата токенов?','bot');
+  ['Работа','Обучение','Личные дела','Пилот'].forEach(function(t){
+    var b=document.createElement('button');b.type='button';b.className='rc';b.textContent=t;
+    b.onclick=function(){b.remove();add(t,'me');reply(t);};d.appendChild(b);});
+}
+function ask(q){add(q,'me');reply(q);}
+document.getElementById('cf').addEventListener('submit',function(e){e.preventDefault();var q=inp.value.trim();if(!q)return;inp.value='';ask(q);});
+[].forEach.call(document.querySelectorAll('#chips button'),function(b){b.onclick=function(){ask(b.getAttribute('data-q'));};});
+[].forEach.call(document.querySelectorAll('.sk'),function(c){
+  var go=function(){ask('Расскажи про '+c.querySelector('b').textContent);};
+  c.addEventListener('click',go);c.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});});
+function openChat(){box.classList.add('open');}
+inp.addEventListener('focus',openChat);inp.addEventListener('click',openChat);inp.addEventListener('input',openChat);
+</script>
+</body>
+</html>

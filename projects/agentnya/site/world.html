@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мировой рынок агентов: англоязычные и китайские · Агентня</title>
+<meta name="description" content="Полный обзор возможностей вашего ИИ-агента: простые тезисы и восемь реальных примеров — от брони столика до поиска билетов.">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#0b0e14;--card:#151a23;--line:#232b38;--txt:#e8ecf3;--dim:#98a2b3;--acc:#4f8cff;--acc2:#7c5cff;--ok:#38b26d}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--txt);font:16px/1.66 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+header{position:sticky;top:0;z-index:9;backdrop-filter:blur(12px);background:rgba(11,14,20,.85);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;height:62px}
+.logo{font-weight:700;font-size:18px;letter-spacing:-.02em;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;text-decoration:none}
+nav a{color:var(--dim);text-decoration:none;margin-left:20px;font-size:14px}
+nav a:hover{color:var(--txt)}
+.hero{padding:80px 0 50px;background:radial-gradient(720px 300px at 50% -10%,rgba(79,140,255,.18),transparent)}
+h1{font-size:clamp(28px,4.6vw,44px);line-height:1.16;letter-spacing:-.025em;font-weight:750;max-width:800px;margin-bottom:18px}
+h1 span{background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.lead{color:var(--dim);font-size:18px;max-width:680px}
+section{padding:56px 0;border-top:1px solid var(--line)}
+h2{font-size:clamp(22px,3.2vw,30px);letter-spacing:-.02em;margin-bottom:8px}
+.sub{color:var(--dim);margin-bottom:30px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px}
+.card h3{font-size:15.5px;margin-bottom:6px}
+.card p{color:var(--dim);font-size:14.5px}
+.ex{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px;margin-bottom:16px}
+.ex h3{font-size:18px;margin-bottom:6px;display:flex;align-items:center;gap:10px}
+.ex .tag{font-size:12px;color:#9fc2ff;background:rgba(79,140,255,.12);border:1px solid rgba(79,140,255,.3);padding:2px 9px;border-radius:20px;font-weight:600;letter-spacing:.02em}
+.ex .say{color:var(--dim);font-size:14.5px;margin-bottom:14px}
+.dialog{display:grid;gap:9px}
+.msg{padding:11px 15px;border-radius:12px;font-size:14.5px;max-width:92%}
+.me{background:#1f2a3d;justify-self:end;border-bottom-right-radius:4px}
+.bot{background:#101722;border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg b{color:#cfe0ff;font-weight:600}
+.res{margin-top:13px;padding:13px 15px;border-left:3px solid var(--ok);background:rgba(56,178,109,.07);border-radius:0 10px 10px 0;font-size:14.5px;color:#c9e6d6}
+.res i{color:#8fd0ab;font-style:normal;font-weight:600}
+.warn{margin-top:12px;font-size:13.5px;color:#e6c58a;background:rgba(230,197,138,.08);border-radius:10px;padding:11px 14px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+th,td{padding:14px 17px;text-align:left;border-bottom:1px solid var(--line);font-size:14.8px;vertical-align:top}
+th{background:#111620;color:var(--dim);font-size:12.5px;text-transform:uppercase;letter-spacing:.05em}
+tr:last-child td{border-bottom:0}
+.no{color:#ff9a9a;font-weight:600}
+.yes{color:var(--ok);font-weight:600}
+footer{border-top:1px solid var(--line);padding:28px 0;color:var(--dim);font-size:13.5px;text-align:center}
+@media(max-width:640px){nav{display:none}.hero{padding:52px 0 36px}section{padding:40px 0}th,td{padding:11px 12px;font-size:14px}.msg{max-width:100%}}
+@media(max-width:640px){table,thead,tbody,tr,th,td{display:block;width:100%}table{border:0;background:transparent}thead{display:none}tr{background:#151a23;border:1px solid #232b38;border-radius:14px;margin-bottom:12px;padding:6px 2px}td{border:0;padding:9px 14px;font-size:14.5px}td:first-child{font-size:16px;font-weight:600;padding-bottom:2px}td:not(:first-child):before{content:'';display:block}td+td{border-top:1px solid #1d2431}}@media(max-width:640px){td[data-label]:not(:first-child):before{content:attr(data-label) ' · ';color:#6f7d92;font-size:12px;text-transform:uppercase;letter-spacing:.04em}}</style>
+<style>.dev{white-space:nowrap;font-weight:700;font-size:11.5px;letter-spacing:.06em;color:#8fb6ff;background:rgba(79,140,255,.12);border:1px solid rgba(79,140,255,.3);padding:4px 9px;border-radius:6px}.lnk{color:var(--acc);text-decoration:none;margin-left:0;font-size:inherit}
+.lnk:hover{text-decoration:underline}
+.name{text-decoration:underline;text-underline-offset:3px}
+.lnkrow,.codetag{display:inline-block;font-size:12.4px;line-height:1.5}
+.lnkrow{color:#8b96a8}
+.codetag{color:#7f8b9e;margin-top:3px}
+small{color:#7f8b9e}</style>
+<header><div class="wrap">
+  <a class="logo" href="/static/agentnya.html">Агентня</a>
+  <nav><a href="#en">Англоязычные</a><a href="#cn">Китайские</a><a href="#oss">Открытый код</a><a href="#diff">В чём разница</a></nav>
+</div></header>
+
+<div class="hero"><div class="wrap">
+  <h1>Мировой рынок: что умеют агенты на Западе и в Китае.<br><span>И почему это не конкурирует с нами напрямую</span></h1>
+  <p class="lead">Разобрали 11 сервисов на английском и китайском. Главный вывод: рынок уже разделился на три разных продукта —
+     и мы в четвёртой категории, которой там нет. Открытые страницы сервисов, разбор 04.12.2026.</p>
+</div></div>
+
+<section id="en"><div class="wrap">
+  <h2>Англоязычные: три полосы цен</h2>
+  <p class="sub">Дешёвая полоса — «агент в мессенджере», дорогая — «агент для команды».</p>
+  <table>
+    <tr><th>Сервис</th><th>Что предлагает</th><th>Цена (как заявлена у них)</th></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://operator.io" target="_blank" rel="noopener">Operator</a></b><br><small class="lnkrow"><a class="lnk" href="https://operator.io" target="_blank" rel="noopener">operator.io</a> · <a class="lnk" href="https://operator.io/telegram" target="_blank" rel="noopener">демо: Telegram-чат</a></small><br><small class="codetag">код: закрыт · открытый аналог <a class="lnk" href="https://github.com/All-Hands-AI/OpenHands">OpenHands</a></small></td><td data-label="Что предлагает">Агент живёт в Telegram как обычный чат: читает почту, ведёт календарь, заходит в ваши приложения. Одна цена за модель, поиск, браузер и хранилище. Проект из Y Combinator.</td><td data-label="Цена (как заявлена у них)">от $29/мес (зависит от размера)</td></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://mira.tg" target="_blank" rel="noopener">Mira AI</a></b><br><small class="lnkrow"><a class="lnk" href="https://mira.tg" target="_blank" rel="noopener">mira.tg</a> · <a class="lnk" href="https://mira.tg" target="_blank" rel="noopener">демо: @mira</a></small><br><small class="codetag">код: закрыт</small></td><td data-label="Что предлагает">Агент в Telegram для личных задач и работы команды, «приватный режим», кошелёк TON прямо в агенте.</td><td data-label="Цена (как заявлена у них)">Pro от $27/мес</td></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://fabrika.build" target="_blank" rel="noopener">Fabrika</a></b><br><small class="lnkrow"><a class="lnk" href="https://fabrika.build" target="_blank" rel="noopener">fabrika.build</a> · <a class="lnk" href="https://t.me/fabrika" target="_blank" rel="noopener">демо: @fabrika</a></small><br><small class="codetag">код: закрыт</small></td><td data-label="Что предлагает">Свой бот в Telegram, облачный компьютер для файлов, Google Drive. Ничего не отправляет без показа превью и вашего «ок».</td><td data-label="Цена (как заявлена у них)">$0 навсегда · $19.99 · $99.99/мес (карта, СБП, Stars)</td></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://www.lindy.ai" target="_blank" rel="noopener">Lindy</a></b><br><small class="lnkrow"><a class="lnk" href="https://www.lindy.ai" target="_blank" rel="noopener">lindy.ai</a> · <a class="lnk" href="https://www.lindy.ai" target="_blank" rel="noopener">демо: бесплатный старт</a></small><br><small class="codetag">код: закрыт · открытые <a class="lnk" href="https://github.com/n8n-io/n8n">n8n</a>, <a class="lnk" href="https://github.com/langgenius/dify">Dify</a></small></td><td data-label="Что предлагает">Агент-сотрудник для команды: почта, встречи, Slack, 3 000+ интеграций, компьютерное управление, выбор модели.</td><td data-label="Цена (как заявлена у них)">от $49.99 за пользователя/мес, кредиты</td></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://manus.im" target="_blank" rel="noopener">Manus</a></b><br><small class="lnkrow"><a class="lnk" href="https://manus.im" target="_blank" rel="noopener">manus.im</a> · <a class="lnk" href="https://manus.im" target="_blank" rel="noopener">демо: бесплатный тариф</a></small><br><small class="codetag">код: закрыт · открытый клон <a class="lnk" href="https://github.com/FoundationAgents/OpenManus">OpenManus</a></small></td><td data-label="Что предлагает">Универсальный исполнитель задач с длинной памятью и кредитами; командные места.</td><td data-label="Цена (как заявлена у них)">$0 · от $20 или $40/мес · $20 за место</td></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://grok.com" target="_blank" rel="noopener">Grok Bot (xAI)</a></b><br><small class="lnkrow"><a class="lnk" href="https://grok.com" target="_blank" rel="noopener">grok.com</a> · <a class="lnk" href="https://grok.com" target="_blank" rel="noopener">демо: в подписке X</a></small><br><small class="codetag">код: продукт закрыт · веса <a class="lnk" href="https://github.com/xai-org/grok-1">grok-1</a></small></td><td data-label="Что предлагает">Агент включён в подписку X, отдельно не продаётся.</td><td data-label="Цена (как заявлена у них)">входит в X Premium $30/мес, Ultra $200</td></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://gemini.google.com" target="_blank" rel="noopener">Gemini Agent (Google)</a></b><br><small class="lnkrow"><a class="lnk" href="https://gemini.google.com" target="_blank" rel="noopener">gemini.google.com</a> · <a class="lnk" href="https://gemini.google.com" target="_blank" rel="noopener">демо: с тарифом</a></small><br><small class="codetag">код: агент закрыт · открытый <a class="lnk" href="https://github.com/google/adk-python">Google ADK</a></small></td><td data-label="Что предлагает">Агент внутри Google, доступен только с верхним тарифом и только на английском в США.</td><td data-label="Цена (как заявлена у них)">$99.99 или $199.99/мес</td></tr>
+  </table>
+  <div class="warn" style="margin-top:16px">Что это значит по деньгам: за «агента в мессенджере» там платят $27–30, за «агента для команды» — $50 за человека.
+     Китайские сервисы (ниже) стоят в 5–10 раз дешевле на тех же функциях — и это главный ценовой ориентир для Беларуси.</div>
+</div></section>
+
+<section id="cn"><div class="wrap">
+  <h2>Китайские: тот же движок, что у нас</h2>
+  <p class="sub">Самое важное для нас — пара строк ниже.</p>
+  <table>
+    <tr><th>Сервис</th><th>Что предлагает</th><th>Цена</th></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://lightvela.ai" target="_blank" rel="noopener">LightVela (Tencent)</a></b><br><small class="lnkrow"><a class="lnk" href="https://lightvela.ai" target="_blank" rel="noopener">lightvela.ai</a> · <a class="lnk" href="https://lightvela.ai" target="_blank" rel="noopener">демо: на сайте</a></small><br><small class="codetag">код: сервис закрыт · движок <a class="lnk" href="https://github.com/nousresearch/hermes-agent">Hermes открыт</a></small></td><td data-label="Что предлагает"><b>Прямой аналог нашей модели:</b> облачный Hermes Agent, каждый клиент — свой изолированный экземпляр 24/7, настройка в визуальной панели без сервера. Подключение Telegram, WhatsApp, Discord, Slack, WeChat, QQ, корпоративного WeChat, Feishu. В одном тарифе до 5 ботов (на верхнем — до 10).</td><td data-label="Цена">по подписке, точные суммы — на странице тарифа</td></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://www.tongyi.com" target="_blank" rel="noopener">Qwen Go (Alibaba)</a></b><br><small class="lnkrow"><a class="lnk" href="https://www.tongyi.com" target="_blank" rel="noopener">tongyi.com</a> · <a class="lnk" href="https://www.tongyi.com" target="_blank" rel="noopener">демо: приложение</a></small><br><small class="codetag">код: закрыт · веса <a class="lnk" href="https://github.com/QwenLM/Qwen3">Qwen открыты</a></small></td><td data-label="Что предлагает">Персональный агент внутри экосистемы Alibaba: облачный телефон и компьютер, сам ведёт дела в Taobao, 飞猪, 高德. В тестах добился 70 ¥ компенсации за задержку рейса и 52 ¥ возврата по цене — «работа за вас», а не советы.</td><td data-label="Цена">19–399 ¥/мес, четыре тарифа</td></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://www.coze.com" target="_blank" rel="noopener">Coze (ByteDance)</a></b><br><small class="lnkrow"><a class="lnk" href="https://www.coze.com" target="_blank" rel="noopener">coze.com</a> · <a class="lnk" href="https://www.coze.com" target="_blank" rel="noopener">демо: бесплатно</a></small><br><small class="codetag">код: <b>есть</b> — <a class="lnk" href="https://github.com/coze-dev/coze-studio">Coze Studio</a></small></td><td data-label="Что предлагает">Платформа для сборки агентов и ботов из блоков; пользователь конструирует сам.</td><td data-label="Цена">бесплатно + платные кредиты</td></tr>
+    <tr><td data-label="Сервис"><b><a class="lnk name" href="https://www.teleai.com.cn" target="_blank" rel="noopener">Tianyi AI (China Telecom)</a></b><br><small class="lnkrow"><a class="lnk" href="https://www.teleai.com.cn" target="_blank" rel="noopener">teleai.com.cn</a> · демо: только организациям</small><br><small class="codetag">код: закрыт</small></td><td data-label="Что предлагает">Корпоративный агент от оператора связи: тарифы и интеграции для компаний.</td><td data-label="Цена">по тарифу, для организаций</td></tr>
+  </table>
+  <div class="warn" style="margin-top:16px"><b>Главная находка:</b> LightVela — это буквально «Агентня», сделанная на том же открытом движке Hermes и внутри крупного облака.
+     Значит: техническое преимущество «мы разворачиваем агента автоматически» — не ров. Ровом остаются местный язык, оплата, поддержка и договорённость о работе вживую.</div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Где на рынке мы</h2>
+  <p class="sub">Четыре категории, которые уже сложились.</p>
+  <div class="grid">
+    <div class="card"><h3>1. Агент в мессенджере</h3><p>Operator, Mira, Fabrika, Дрозд. Дешёвый вход, личные задачи. <b>Здесь наши конкуренты.</b></p></div>
+    <div class="card"><h3>2. Агент для команды</h3><p>Lindy, Manus, Алистер. Дорого, за место, с интеграциями CRM. Не наш сегмент сейчас.</p></div>
+    <div class="card"><h3>3. Экосистемный агент</h3><p>千问 Go, Gemini Agent, Grok Bot. Своя империя внутри — Taobao или Google. Снаружи не работает.</p></div>
+    <div class="card"><h3>4. Платформа-конструктор</h3><p>Coze, Dify, NekoAgent. Продают «собери сам» или «поставим на твой сервер» — за это платят разово.</p></div>
+  </div>
+  <p style="margin-top:20px;color:#98a2b3">Никто из них не занимает позицию: <b>«агент по-русски, за рубли, с местной поддержкой и настройкой вживую»</b>.
+     Это и есть наша ниша.</p>
+</div></section>
+
+<section id="oss"><div class="wrap">
+  <h2>У кого из них есть открытый код</h2>
+  <p class="sub">Проверили по их сайтам и репозиториям 04.12.2026. Коротко: полностью открыт один — Coze.</p>
+  <div class="grid">
+    <div class="card"><h3>Открыт целиком</h3><p><b>Coze Studio</b> (ByteDance) — конструктор агентов и ботов выложен на GitHub, Apache-2.0. Сам сервис coze.com — отдельно, по подписке.</p>
+      <p><a class="lnk" href="https://github.com/coze-dev/coze-studio" target="_blank" rel="noopener">github.com/coze-dev/coze-studio</a></p></div>
+    <div class="card"><h3>Открыт движок, закрыт сервис</h3><p><b>LightVela</b> собрана на Hermes — том же открытом движке, что и у нас. Код есть у всех, готовый сервис — только у них.</p>
+      <p><a class="lnk" href="https://github.com/nousresearch/hermes-agent" target="_blank" rel="noopener">github.com/nousresearch/hermes-agent</a></p></div>
+    <div class="card"><h3>Открыты только модели</h3><p><b>Qwen</b> (Alibaba) и <b>grok-1</b> (xAI) отдают веса — но не продукт: агент, панель и биллинг у них закрыты.</p>
+      <p><a class="lnk" href="https://github.com/QwenLM/Qwen3" target="_blank" rel="noopener">Qwen3</a> · <a class="lnk" href="https://github.com/xai-org/grok-1" target="_blank" rel="noopener">grok-1</a></p></div>
+    <div class="card"><h3>Открытые замены закрытым</h3><p>Вместо Lindy — <b>n8n</b> и <b>Dify</b>; вместо Manus — <b>OpenManus</b>; вместо Operator — <b>OpenHands</b>; вместо Gemini Agent — <b>Google ADK</b>. Ставятся на свой сервер, поддержки и панели нет.</p>
+      <p><a class="lnk" href="https://github.com/n8n-io/n8n" target="_blank" rel="noopener">n8n</a> · <a class="lnk" href="https://github.com/FoundationAgents/OpenManus" target="_blank" rel="noopener">OpenManus</a> · <a class="lnk" href="https://github.com/All-Hands-AI/OpenHands" target="_blank" rel="noopener">OpenHands</a></p></div>
+  </div>
+  <p class="sub" style="margin-top:18px">У Operator, Mira, Fabrika, Lindy, Manus, Grok, Gemini Agent и 天翼 AI открытого кода нет — только закрытый сервис по подписке. Все ссылки в таблицах проверены 04.12.2026 и отвечают.</p>
+</div></section>
+
+<section id="diff"><div class="wrap">
+  <h2>В чём разница между нами</h2>
+  <table>
+    <tr><th>Параметр</th><th>Запад / Китай</th><th>Агентня</th></tr>
+    <tr><td data-label="Параметр">Оплата</td><td data-label="Запад / Китай">Карта, кредиты, подписка в сторе</td><td data-label="Агентня">Рубли, карта или счёт для организации</td></tr>
+    <tr><td data-label="Параметр">Язык и контекст</td><td data-label="Запад / Китай">Английский или китайский, чужое законодательство</td><td data-label="Агентня">Русский, местные нормы, белорусские площадки</td></tr>
+    <tr><td data-label="Параметр">Доступ</td><td data-label="Запад / Китай">VPN, зарубежная карта, часть сервисов только в своей стране</td><td data-label="Агентня">Без VPN, из Беларуси, без зарубежных подписок</td></tr>
+    <tr><td data-label="Параметр">Поддержка</td><td data-label="Запад / Китай">Переписка с ботом</td><td data-label="Агентня">Человек, которого можно найти</td></tr>
+    <tr><td data-label="Параметр">Строение</td><td data-label="Запад / Китай">Один агент «на всё», общая очередь</td><td data-label="Агентня">Свой экземпляр, отдельная память, своё имя</td></tr>
+    <tr><td data-label="Параметр">Деньги</td><td data-label="Запад / Китай">$27–50 за человека на Западе, 19–399 ¥ в Китае</td><td data-label="Агентня">Цену ставит владелец — не выдумываем</td></tr>
+  </table>
+  <div class="warn" style="margin-top:16px">Честно о слабых местах: у западных сервисов — 3 000 интеграций и года опыта, у китайских — бесплатно на старте и своя экосистема.
+     Наше преимущество держится на удобстве для местного клиента, а не на технологиях.</div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Что из этого стоит взять себе</h2>
+  <div class="grid">
+    <div class="card"><h3>Превью перед отправкой</h3><p>Как у Fabrika: ничего не уходит без показа и подтверждения. У нас так уже работает для писем — распространить на всё.</p></div>
+    <div class="card"><h3>Бесплатный вход</h3><p>У всех трёх рынков есть бесплатный тариф. У нас его нет — это барьер на первом шаге.</p></div>
+    <div class="card"><h3>Кредиты вместо безлимита</h3><p>Lindy и Manus считают работу кредитами: тяжёлая задача дороже. Защищает от убытка.</p></div>
+    <div class="card"><h3>Мультимессенджер</h3><p>LightVela и Дрозд дают Telegram + WhatsApp/ВК/MAX с общей памятью. У нас только Telegram — в разработке.</p></div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">Агентня · мировой рынок, разбор 04.12.2026 · источники — открытые страницы сервисов и обзоры цен</div></footer>
+</body>
+</html>

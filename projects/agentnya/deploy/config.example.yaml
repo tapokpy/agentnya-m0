@@ -1,0 +1,54 @@
+# Настройки одного агента. Панель Олимпа может перезаписать блок persona/model.
+# Ключи не здесь: они в .env рядом (0600).
+model:
+  provider: deepseek
+  name: deepseek-flash
+  # api_key берётся из DEEPSEEK_API_KEY в .env
+
+agent:
+  # имя даёт клиент; панель подставляет при развёртывании
+  name: "__SLUG__"
+  language: ru
+
+# Правила ответов (таблицы, эмодзи, русский) — общий скилл, грузится в каждый запрос
+skills:
+  auto_load:
+    - reply-style
+
+# Как выглядит вывод в чате: без латинских строк о вызовах инструментов,
+# без рассуждений, служебные пузыри убираются после ответа
+display:
+  platforms:
+    telegram:
+      tool_progress: new
+      show_reasoning: false
+      cleanup_progress: true
+      interim_assistant_messages: true
+      busy_ack_detail: off
+
+telegram:
+  enabled: true
+  # токен бота — TELEGRAM_BOT_TOKEN из .env
+
+panel:
+  # куда агент пишет расход, сообщения и оценки
+  url: "${SIDECAR_URL}"
+  token: "${SIDECAR_TOKEN}"
+
+limits:
+  # страховка на стороне контейнера; главный лимит — в панели, в долларах
+  daily_usd: 1.2
+
+# голос: piper локально, ответы озвучиваются в Telegram (voice bubble)
+tts:
+  provider: "gerapiper"
+  providers:
+    gerapiper:
+      type: command
+      command: "/opt/data/bin/piper_tts {input_path} {output_path}"
+      output_format: "ogg"
+      voice_compatible: true
+
+voice:
+  auto_tts: true
+  auto_tts_mode: "all"

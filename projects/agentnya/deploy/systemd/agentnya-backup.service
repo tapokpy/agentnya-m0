@@ -1,0 +1,13 @@
+[Unit]
+Description=Олимп: резервная копия агентских данных (шифрованная, с проверкой)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Environment=ROOT=/srv/agentnya
+Environment=KEEP=30
+ExecStart=/srv/agentnya/deploy/backup.sh
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Олимп — панель агентов</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--bg:#0b0e14;--card:#151a23;--line:#232b38;--txt:#e8ecf3;--dim:#a4b0c2;--acc:#4f8cff;--ok:#3ecf8e;--warn:#f0b429;--bad:#ef5350;--stop:#7c8698}
+body{background:var(--bg);color:var(--txt);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:24px 20px 60px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.logo{font-size:21px;font-weight:750;letter-spacing:-.02em;background:linear-gradient(90deg,var(--acc),#7c5cff);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.tag{font-size:12px;color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.stamp{margin-left:auto;font-size:12.5px;color:var(--dim)}
+h2{font-size:14px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:24px 0 10px;font-weight:600}
+.strip{display:flex;align-items:center;gap:18px;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 18px}
+.strip b{font-size:19px;font-weight:650}
+.strip .k{font-size:11.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+.strip .sp{flex:1}
+.alert{display:flex;gap:10px;align-items:flex-start;background:rgba(239,83,80,.1);border:1px solid rgba(239,83,80,.35);border-radius:12px;padding:12px 16px;margin-top:12px;font-size:14px}
+.alert.warn{background:rgba(240,180,41,.09);border-color:rgba(240,180,41,.3)}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.k{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
+.v{font-size:20px;font-weight:650;margin-top:4px}
+.s{font-size:13px;color:var(--dim);margin-top:3px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:10px 13px;text-align:left;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
+th{background:#111620;color:var(--dim);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em}
+tr:last-child td{border-bottom:0}
+tr.att td:first-child{box-shadow:inset 3px 0 0 var(--bad)}
+tr.attw td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
+tr.jrow td{background:#101620;padding:0}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:1px}
+.dot.ok{background:var(--ok);box-shadow:0 0 7px rgba(62,207,142,.6)}
+.dot.warn{background:var(--warn)}
+.dot.bad{background:var(--bad);box-shadow:0 0 7px rgba(239,83,80,.6)}
+.dot.stop{background:var(--stop)}
+.b{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600}
+.b.ok{background:rgba(62,207,142,.14);color:var(--ok)}
+.b.next{background:rgba(79,140,255,.16);color:var(--acc)}
+.b.wait{background:rgba(152,162,179,.14);color:var(--dim)}
+.b.bad{background:rgba(239,83,80,.15);color:var(--bad)}
+.bar{height:6px;width:100%;background:#1d2431;border-radius:99px;overflow:hidden;margin-top:7px}
+.bar i{display:block;height:100%;background:var(--acc)}
+.bar i.warn{background:var(--warn)}
+.bar i.bad{background:var(--bad)}
+.empty{padding:20px 18px;color:var(--dim);font-size:14px;background:var(--card);border:1px dashed var(--line);border-radius:12px}
+.note{margin-top:8px;font-size:13px;color:var(--warn)}
+ul.ev{list-style:none}
+ul.ev li{padding:8px 15px;border-bottom:1px solid var(--line);font-size:13px;color:var(--dim)}
+ul.ev li:last-child{border-bottom:0}
+ul.ev b{color:var(--txt);font-weight:600}
+ul.ev li.bad{color:#ffb3b1}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+button{background:var(--acc);border:0;border-radius:8px;color:#fff;font:600 14px/1 inherit;padding:10px 16px;cursor:pointer}
+button.ghost{background:transparent;border:1px solid var(--line);color:var(--dim);padding:6px 10px;font-weight:500;font-size:13px}
+button.ghost:hover{color:var(--txt);border-color:#33405a}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select{width:100%;background:#0e131b;border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:8px 10px;font:14px/1.4 inherit}
+input:focus,select:focus{outline:0;border-color:var(--acc)}
+input.lim{width:78px;padding:4px 7px;font-size:13px;text-align:right}
+form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.row{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:12px}
+label{display:block;font-size:11.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:5px}
+.msg{margin-top:10px;font-size:13.5px}
+.msg.ok{color:var(--ok)} .msg.bad{color:var(--bad)} .msg.wait{color:var(--dim)}
+.hint{margin-top:8px;font-size:12.5px;color:var(--dim)}
+details.fold{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-top:12px}
+details.fold summary{cursor:pointer;color:var(--dim);font-size:13px;text-transform:uppercase;letter-spacing:.05em}
+details.fold>div,details.fold>table{margin-top:12px}
+details.fold table{border:0}
+footer{margin-top:30px;font-size:12.5px;color:var(--dim)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{display:inline-block;animation:spin 1.1s linear infinite}
+.toast{position:fixed;left:14px;right:14px;bottom:14px;z-index:40;background:#1b2230;border:1px solid #33405a;border-radius:12px;padding:11px 15px;font-size:13.5px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.toast.ok{border-color:rgba(62,207,142,.55);color:var(--ok)}
+.toast.bad{border-color:rgba(239,83,80,.55);color:#ffb3b1}
+.toast.wait{color:var(--txt)}
+.deploy{margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;font-size:13.5px}
+.deploy.ok{border-color:rgba(62,207,142,.35)}
+.deploy.bad{border-color:rgba(239,83,80,.45);color:#ffb3b1}
+.deploy pre{margin-top:8px;max-height:180px;overflow:auto;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--dim);white-space:pre-wrap}
+#agents{overflow-x:auto}
+#agents td:first-child{min-width:245px}
+#agents td.acts{flex-wrap:nowrap}
+table{min-width:760px}
+.acard{padding:14px 16px;display:grid;gap:16px}
+.acard>div,.jbox>div{min-width:0}
+.acard input,.acard textarea{min-width:0}
+textarea{width:100%;background:#0e131b;border:1px solid var(--line);border-radius:8px;color:var(--txt);padding:8px 10px;font:13.5px/1.5 inherit;resize:vertical}
+.msgline{border-bottom:1px solid var(--line);padding:8px 0}
+.msgline:last-child{border-bottom:0}
+.chips{display:flex;gap:7px;flex-wrap:wrap}
+.chip{background:#1b2230;border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:5px 11px;font-size:12.5px;cursor:pointer}
+.chip.on{background:rgba(62,207,142,.14);border-color:rgba(62,207,142,.5);color:var(--ok)}
+.jbox{padding:12px 15px;display:grid;gap:14px;grid-template-columns:1fr 1fr}
+.jbox h4{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
+
+/* расход по счёту DeepSeek */
+.acc{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
+.acc .card{margin:0;padding:11px 13px}
+.bars{display:flex;align-items:flex-end;gap:6px;height:60px;margin:12px 0 2px}
+.bars>div{flex:1;text-align:center}
+.bars i{display:block;background:linear-gradient(180deg,#3ecf8e,#1a6f4d);border-radius:4px 4px 0 0;min-height:3px}
+.bars em{font-style:normal;font-size:10.5px;color:var(--dim);display:block;margin-top:4px}
+.up{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.up label.ghost{display:inline-block;padding:8px 13px;border-radius:9px;border:1px solid var(--line);cursor:pointer;font-size:13px}
+.up input[type=file]{display:none}
+.up input#fx{width:76px;background:#151b26;border:1px solid var(--line);color:inherit;border-radius:8px;padding:7px 9px;font-size:13px}
+@media(max-width:760px){.acc{grid-template-columns:1fr 1fr}
+  #acct table,#acct tbody,#acct tr,#acct td{display:block;width:100%}
+  #acct table{border:0;background:transparent;min-width:0}
+  #acct thead{display:none}
+  #acct tr{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:8px;padding:10px 12px}
+  #acct td{border:0;padding:0 0 6px;font-size:13.5px}
+  #acct td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px}}
+
+/* телефон: не таблица, а карточки агентов */
+@media(max-width:760px){
+  body{font-size:14.5px}
+  .wrap{padding:14px 12px 90px}
+  header{gap:8px;margin-bottom:12px}
+  .logo{font-size:18px}
+  .stamp{margin-left:0;width:100%}
+  .strip{gap:14px 18px;padding:12px 15px}
+  .strip b{font-size:17px}
+  .grid{grid-template-columns:1fr 1fr}
+  .card{padding:12px 14px}
+  .v{font-size:18px}
+  #agents table,#agents tbody,#agents tr,#agents td{display:block;width:100%}
+  #agents table{min-width:0;border:0;background:transparent;border-radius:0;overflow:visible}
+  #agents thead{display:none}
+  #agents tr{background:var(--card);border:1px solid var(--line);border-left-width:1px;border-radius:12px;margin-bottom:10px;padding:12px 14px}
+  #agents tr.att{border-color:rgba(239,83,80,.5)}
+  #agents tr.attw{border-color:rgba(240,180,41,.45)}
+  #agents td{border:0;padding:0 0 9px;font-size:13.5px}
+  #agents td:last-child{padding-bottom:0}
+  #agents td[data-l]::before{content:attr(data-l);display:block;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px}
+  #agents td.acts{display:flex;gap:8px;flex-wrap:wrap}
+  #agents tr.jrow{background:transparent;border:0;padding:0;margin:-4px 0 12px}
+  #agents tr.jrow td{padding:0 12px}
+  .acard{padding:12px 2px}
+  .jbox{grid-template-columns:1fr}
+  .acts{gap:8px}
+  .acts button.ghost{padding:9px 12px;font-size:13px}
+  .bar{height:7px;min-width:0}
+  details.fold>table{min-width:0}
+}
+</style>
+</head>
+<body>
+<script>window.HERMES={csrfToken:"__CSRF_TOKEN__"};</script>
+<div class="wrap">
+  <header>
+    <div class="logo">Олимп · управление агентами</div>
+    <span class="tag" id="phase">фаза A4</span>
+    <span class="stamp" id="stamp">загрузка…</span>
+    <span class="stamp" id="upd" style="margin-left:0;opacity:.85"></span>
+    <a class="ghost" id="rep" style="text-decoration:none;display:inline-block" href="/api/extensions/olimp-panel/sidecar/report.html" target="_blank" rel="noopener">Отчёт за месяц</a>
+    <button class="ghost" id="reload">Обновить</button>
+  </header>
+
+  <div class="strip" id="strip"></div>
+  <div id="alert"></div>
+  <div id="deploybox"></div>
+
+  <h2>Расход по счёту DeepSeek</h2>
+  <div id="acct"><div class="empty">загрузка…</div></div>
+
+  <h2>Агенты</h2>
+  <div id="agents"></div>
+
+  <div style="margin-top:12px">
+    <button id="addtoggle">+ Новый агент</button>
+  </div>
+
+  <div id="formbox" style="margin-top:12px" hidden>
+  <form id="addform" autocomplete="off">
+    <div class="row">
+      <div>
+        <label>Имя агента</label>
+        <input name="display_name" placeholder="например, Джарвис" required maxlength="40">
+      </div>
+      <div>
+        <label>Ключ DeepSeek</label>
+        <input name="deepseek_key" placeholder="sk-…" required spellcheck="false">
+      </div>
+      <div>
+        <label>Токен бота Telegram</label>
+        <input name="bot_token" placeholder="123456789:AA…" required spellcheck="false">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>Модель</label>
+        <select name="model">
+          <option value="deepseek-flash">deepseek-flash — $0.30 / $1.20 за 1М</option>
+          <option value="deepseek-v4-pro">deepseek-v4-pro — $1.32 / $3.96 за 1М</option>
+        </select>
+      </div>
+      <div>
+        <label>Лимит, $ в день</label>
+        <input name="quota_usd_day" type="number" min="0" step="0.05" value="1" placeholder="1.00">
+      </div>
+    </div>
+    <div class="row">
+      <div style="grid-column:1/-1">
+        <label>Кому отвечать — ID или @ник</label>
+        <input name="allow_users" placeholder="123456789, @nickname — пусто: отвечает всем" spellcheck="false">
+      </div>
+    </div>
+    <button type="submit" id="submitbtn">Создать агента</button>
+    <div class="hint">Ключ и токен проверяются живыми запросами к DeepSeek и Telegram. Значения лежат в файле с правами 600, в панели остаются последние 4 символа. Агент получает свой токен отчётности о расходе — отдельно от админского.<br>
+    Лимит — в долларах: считаем по фактическим токенам (вход из кеша, вход без кеша, выход) по прайсу DeepSeek. Пик по Минску 04:00–07:00 и 09:00–13:00 по будням — ставка двойная, вне пика вдвое дешевле.</div>
+  </form>
+  </div>
+
+  <details class="fold">
+    <summary>Сервер и экземпляры</summary>
+    <div class="grid" id="server"></div>
+    <div id="tenants"></div>
+  </details>
+
+  <details class="fold">
+    <summary>Журнал действий</summary>
+    <div id="events"></div>
+  </details>
+
+  <details class="fold">
+    <summary>Фазы</summary>
+    <table><thead><tr><th>Фаза</th><th>Что делает</th><th>Статус</th></tr></thead><tbody id="roadmap"></tbody></table>
+  </details>
+
+  <footer>
+    <b>Панель Олимпа · сборка 05.12 15:40</b> · лимиты в долларах, агенты и ключи. Данные — <code>panel.db</code> и файлы секретов; снимок сервера обновляется раз в 2 минуты, контейнеры сверяются с сервером каждые 30 секунд.
+  </footer>
+</div>
+<div class="toast" id="status" hidden></div>
+<script>
+const esc = s => String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money = v => '$' + (Number(v)||0).toFixed(4);
+const euros = n => (n==null? '—' : Number(n).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})+' €');
+const card = (k,v,s) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+function ago(iso){
+  if (!iso) return '—';
+  const t = new Date(String(iso).replace(' ','T'));
+  if (isNaN(t)) return '—';
+  const m = Math.round((Date.now()-t.getTime())/60000);
+  if (m < 1) return 'только что';
+  if (m < 60) return m + ' мин назад';
+  if (m < 1440) return Math.round(m/60) + ' ч назад';
+  return Math.round(m/1440) + ' дн назад';
+}
+
+const API = '/api/extensions/olimp-panel/sidecar';
+let CSRF = null;
+async function getCsrf(){
+  if (CSRF) return CSRF;
+  if (window.HERMES && window.HERMES.csrfToken && window.HERMES.csrfToken !== '__CSRF_TOKEN__'){ CSRF = window.HERMES.csrfToken; return CSRF; }
+  try{
+    const r = await fetch('/', {credentials:'include', cache:'no-store'});
+    const html = await r.text();
+    const m = html.match(/csrfToken["']?\s*:\s*["']([0-9a-f]{8,})/);
+    CSRF = m ? m[1] : (window.HERMES && window.HERMES.csrfToken !== '__CSRF_TOKEN__' ? window.HERMES.csrfToken : null);
+  }catch(e){ CSRF = null; }
+  return CSRF;
+}
+async function call(method, path, body){
+  const h = {'Content-Type':'application/json'};
+  if (method !== 'GET'){ const t = await getCsrf(); if (t) h['X-Hermes-CSRF-Token'] = t; }
+  const r = await fetch(API+path, {method, headers:h, credentials:'include', cache:'no-store',
+    body: body !== undefined ? JSON.stringify(body) : undefined});
+  const d = await r.json().catch(()=>({error:'не разобрать ответ ('+r.status+')'}));
+  if (!r.ok) throw new Error(d.error || ('код '+r.status));
+  return d;
+}
+let TOAST_T = null;
+function say(text, cls){
+  const m = document.getElementById('status');
+  if (!m) return;
+  m.className = 'toast ' + (cls || 'wait');
+  m.textContent = text;
+  m.hidden = false;
+  clearTimeout(TOAST_T);
+  TOAST_T = setTimeout(()=>{ m.hidden = true; }, cls === 'bad' ? 15000 : 7000);
+}
+
+let AGENTS = [];
+let PEAK = {};
+function stripHTML(d){
+  const list = d.agents || [], free = d.free_slots ?? 0;
+  const spent = Number(d.total_today_usd || 0), limit = Number(d.total_limit_usd || 0);
+  const left = Math.max(0, limit - spent);
+  const att = list.filter(a=>a.needs_attention).length;
+  PEAK = d.peak || {};
+  const mins = PEAK.minutes;
+  const eta = mins == null ? '' :
+    (mins >= 60 ? Math.floor(mins/60) + ' ч ' + String(mins % 60).padStart(2,'0') + ' мин' : mins + ' мин');
+  const badge = PEAK.peak_now
+    ? `<b style="color:var(--warn)">×1 — пик</b>`
+    : `<b style="color:var(--ok)">×0.5 — вне пика</b>`;
+  const windows = (PEAK.windows_msk || []).map(w=>w[0]+'–'+w[1]).join(', ');
+  document.getElementById('strip').innerHTML =
+    `<div><div class="k">Требуют внимания</div><b style="color:${att?'var(--bad)':'var(--ok)'}">${att||'нет'}</b>`+
+      `<div class="s">${att?'смотри отмеченные карточки':'все доступы живы'}</div></div>`+
+    `<div><div class="k">Агентов</div><b>${list.length} из ${d.max_agents||3}</b><div class="s">${free?'свободно '+free:'слотов нет'}</div></div>`+
+    `<div><div class="k">Расход по счёту</div><b>${money(spent)}</b><div class="s">сегодня · за 7 дней ${money(d.total_7d_usd||0)}</div></div>`+
+    `<div><div class="k">Лимит агентов</div><b>$${limit.toFixed(2)}</b><div class="s">агенты по счёту ${money((d.account||{}).agents_today_usd||0)}</div></div>`+
+    `<div><div class="k">Пик DeepSeek</div>${badge}`+
+      `<div class="s">${esc(PEAK.text||'—')}${eta?(PEAK.peak_now?' · осталось ':' · через ')+eta:''}`+
+      `${windows?`<br>по Минску, будни: ${windows}`:''}</div></div>`;
+  const bad = list.filter(a=>a.needs_attention);
+  document.getElementById('alert').innerHTML = bad.length
+    ? `<div class="alert"><span>⚠️</span><div><b>Требует внимания: ${bad.map(a=>esc(a.display_name)).join(', ')}</b>
+       <div class="s">${bad.map(a=>esc(a.display_name)+' — '+esc(a.health_text)).join('; ')}</div></div></div>` : '';
+}
+
+const CONT = {running:'контейнер работает', exited:'контейнер стоит', created:'контейнер создан, не запущен',
+              missing:'контейнера нет', unknown:'сервер не ответил'};
+function agentRow(a){
+  const billed = Number(a.billed_today_usd || 0) || 0;
+  const est = Number(a.spent_today_usd || 0) || 0;
+  const pct = a.limit_usd ? Math.max(0, Math.min(100, billed / a.limit_usd * 100)) : 0;
+  const cls = a.limit_usd && billed >= a.limit_usd ? 'bad' : pct >= 80 ? 'warn' : '';
+  const bar = a.limit_usd ? `<div class="bar"><i class="${cls}" style="width:${pct.toFixed(1)}%"></i></div>` : '';
+  const dot = a.health === 'bad' ? 'bad' : a.health === 'stop' ? 'stop' : a.health === 'ok' ? 'ok' : 'warn';
+  const trCls = a.health === 'bad' ? 'att' : a.health === 'warn' ? 'attw' : '';
+  const dep = a.deploy_state === 'running'
+    ? `<div class="s"><span class="spin">⟳</span> разворот: ${esc(a.deploy_step||'подготовка')}</div>`
+    : (a.last_deploy ? `<div class="s">разворот: ${esc(a.last_deploy)}</div>` : '');
+  return `<tr class="${trCls}" data-row="${a.id}">
+    <td data-l="Агент"><b class="open" data-open="${a.id}" style="cursor:pointer;font-size:15.5px">${esc(a.display_name)}</b>
+      <div class="s"><span class="dot ${dot}"></span>${esc(a.health_text)}</div>
+      <div class="s">${esc(a.model||'—')} · ${esc(a.slug)}${a.container?' · '+esc(CONT[a.container]||a.container):''}</div>
+      <div class="s">${a.last_seen_at ? 'жив: '+ago(a.last_seen_at) : 'активности не было'}</div>${dep}</td>
+    <td data-l="Расход / лимит"><div style="white-space:nowrap"><b>${money(billed)}</b> <span style="color:var(--dim);font-size:11.5px">по счёту</span> из $<input class="lim" type="number" min="0" step="0.05" value="${(a.limit_usd||0).toFixed(2)}" data-lim="${a.id}" title="Enter — сохранить"> · ${a.limit_usd?pct.toFixed(1)+'%':'—'}</div>
+      ${bar}<div class="s">7 дней по счёту ${money(a.billed_week_usd||0)} · оценка агента ${money(est)}</div></td>
+    <td data-l="Остаток">${a.left_today_usd==null?'—':'$'+a.left_today_usd.toFixed(4)}<div class="s">лимит $${(a.limit_usd||0).toFixed(2)}</div></td>
+    <td data-l="Ключ и бот"><code>${esc(a.key_mask||'—')}</code>
+      <div class="s">${a.bot_username ? '@'+esc(a.bot_username) : '<code>'+esc(a.bot_mask||'—')+'</code>'}</div></td>
+    <td data-l="Действия" class="acts">
+      <button class="ghost" data-toggle="${a.id}" data-paused="${a.paused?1:0}" title="${a.paused?'запустить контейнер':'остановить контейнер'}">${a.paused?'▶':'■'}</button>
+      <button class="ghost" data-stoptoday="${a.id}" title="остановить до утра">⏱</button>
+      <button class="ghost" data-deploy="${a.id}" title="развернуть на сервере">⬆</button>
+      <button class="ghost" data-probe="${a.id}">Проверить</button>
+    </td></tr>`;
+}
+
+let POLL = null;
+function pollDeploy(id){
+  const box = document.getElementById('deploybox');
+  clearInterval(POLL); POLL = null;
+  let ticks = 0;
+  const tick = async () => {
+    ticks++;
+    let d = null;
+    try{ d = await call('GET','/agents/'+id+'/deploy_status'); }
+    catch(e){ clearInterval(POLL); POLL = null;
+      box.innerHTML = `<div class="deploy bad">Статус разворота не читается: ${esc(e.message)}</div>`; return; }
+    if (d.state === 'running'){
+      box.innerHTML = `<div class="deploy"><span class="spin">⟳</span> <b>Идёт разворот</b> · шаг: ${esc(d.step||'подготовка')} · ${ticks*3} с`
+        + `<div class="s">образ, ключи, том памяти — обычно до 3 минут</div></div>`;
+      if (ticks >= 240){ clearInterval(POLL); POLL = null;
+        box.innerHTML = '<div class="deploy bad">Идёт дольше 12 минут: панель перестала ждать, смотрите журнал сервера.</div>'; }
+      return;
+    }
+    clearInterval(POLL); POLL = null;
+    if (d.state === 'ok'){
+      box.innerHTML = `<div class="deploy ok"><b>Развёрнут</b> · ${esc(d.slug||'')} · ${esc((d.finished_at||'').slice(0,16))}</div>`;
+    } else if (d.state === 'error'){
+      box.innerHTML = `<div class="deploy bad"><b>Разворот не вышел</b> · шаг ${esc(d.step||'—')}<pre>${esc((d.output||'').slice(-900))}</pre></div>`;
+    } else {
+      box.innerHTML = `<div class="deploy">Статус разворота: ${esc(d.state)}</div>`;
+    }
+    renderAgents();
+  };
+  tick();
+  POLL = setInterval(tick, 3000);
+}
+
+
+const fmtTok = n => { n = Number(n)||0; return n >= 1e6 ? (n/1e6).toFixed(1)+'M' : n >= 1e3 ? Math.round(n/1e3)+'k' : String(n); };
+let ACCT = null;
+function renderAcct(acct){
+  const box = document.getElementById('acct');
+  if (!box || !acct) return;
+  const focus = document.activeElement;
+  if (focus && focus.id === 'fx') return;                 // курс правит человек — ввод не затираем
+  ACCT = acct;
+  const days = acct.days || [];
+  const mx = Math.max(0.0001, ...days.map(x => Number(x.usd)||0));
+  const bars = days.map(x => `<div><i style="height:${Math.max(3, Math.round((Number(x.usd)||0)/mx*46))}px" title="${esc(x.date)}: ${money(x.usd)}"></i><em>${esc((x.date||'').slice(8))}</em></div>`).join('');
+  const bal = acct.balance || {};
+  const balTxt = bal.total_usd != null ? '$' + Number(bal.total_usd).toFixed(2) : '—';
+  const balSub = (bal.items||[]).map(b => Number(b.amount).toFixed(2)+' '+esc(b.currency)).join(' + ') || esc(bal.text || '—');
+  const last = acct.last;
+  const keys = (acct.keys||[]).filter(k => (k.week_usd||0) > 0 || (k.today_usd||0) > 0);
+  const rows = keys.map(k =>
+    `<tr><td><code>${esc(k.key)}</code></td>`+
+    `<td>${k.agent ? esc(k.agent) : '<span style="color:var(--dim)">вне агентов</span>'}</td>`+
+    `<td data-l="Сегодня">${money(k.today_usd)}</td><td data-l="7 дней">${money(k.week_usd)}</td>`+
+    `<td data-l="Токены" class="s" style="color:var(--dim)">вход ${fmtTok(k.hit+k.miss)} · выход ${fmtTok(k.out)} · ${fmtTok(k.requests)} запр.</td></tr>`).join('');
+  box.innerHTML =
+    `<div class="acc">`+
+      card('Сегодня по счёту', money(acct.today_usd), `только дети Геры · ключей ${(acct.keys||[]).length}`)+
+      card('За 7 дней', money(acct.week_usd), 'дети Геры, по экспорту')+
+      card('За месяц', money(acct.month_usd), 'дети Геры, с 1-го числа')+
+      card('Баланс счёта', balTxt, 'общий счёт DeepSeek · ' + balSub)+
+    `</div>`+
+    `<div class="bars">${bars}</div>`+
+    `<div class="s" style="color:var(--dim);font-size:12px">столбики — расход детей Геры по дням (Минск). Источник: `+
+      (last ? `${esc(last.file)} · импорт ${esc((last.ts||'').slice(11,16))} · в файле весь счёт ${money(last.usd)}` : 'экспорт ещё не импортирован')+`</div>`+
+    `<div class="up">`+
+      `<label class="ghost">Импортировать экспорт<input type="file" id="upfile" accept=".zip,.csv"></label>`+
+      `<button class="ghost" id="rescan">Пересканировать папку</button>`+
+      `<span class="s" style="color:var(--dim);font-size:12px">курс: <input id="fx" type="number" step="0.001" min="1" max="100" value="${Number(acct.fx||6.667)}"> ¥ за $1</span>`+
+      `<button class="ghost" id="fxsave">Сохранить курс</button>`+
+    `</div>`+
+    (keys.length
+      ? `<table><thead><tr><th>Ключ DeepSeek</th><th>Агент</th><th>Сегодня</th><th>7 дней</th><th>Токены за 7 дней</th></tr></thead><tbody>${rows}</tbody></table>`
+      : `<div class="empty">Расхода в базе нет. В консоли DeepSeek откройте Usage → Export, скачайте архив и положите его в папку ниже (подхватится сам) или нажмите «Импортировать экспорт».</div>`)+
+    `<div class="s" style="margin-top:8px;color:var(--dim);font-size:12px">Папка автоприёма: <code>${esc(acct.imports_dir||'')}</code> — новый файл подхватывается за 2 минуты.</div>`;
+  const f = box.querySelector('#upfile');
+  if (f) f.onchange = async () => { if (f.files && f.files[0]) { try { await uploadExport(f.files[0]); } catch(e){ say(e.message,'bad'); } } };
+  const rs = box.querySelector('#rescan');
+  if (rs) rs.onclick = async () => {
+    try {
+      const r = await call('POST','/usage/rescan',{});
+      const n = (r.imported||[]).length;
+      say(n ? 'импортировано файлов: '+n : 'новых файлов в папке нет', n ? 'ok' : 'wait');
+      renderAcct(r.account || ACCT);
+    } catch(e){ say(e.message,'bad'); }
+  };
+  const fs = box.querySelector('#fxsave');
+  if (fs) fs.onclick = async () => {
+    const v = Number(box.querySelector('#fx').value);
+    if (!(v > 1 && v < 100)) { say('курс: число от 1 до 100','bad'); return; }
+    try {
+      const r = await call('POST','/fx',{rate:v});
+      say('курс сохранён: '+r.fx+' ¥ за $1','ok');
+      renderAcct(r.account || ACCT);
+    } catch(e){ say(e.message,'bad'); }
+  };
+}
+async function uploadExport(file){
+  say('читаю '+file.name+'…','wait');
+  const b64 = await new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(String(fr.result).split(',')[1] || '');
+    fr.onerror = rej;
+    fr.readAsDataURL(file);
+  });
+  const r = await call('POST','/usage/import',{filename:file.name, data_b64:b64});
+  say('импорт: '+r.file+' · '+r.hours+' ч · '+money(r.usd),'ok');
+  renderAcct(r.account || null);
+  return r;
+}
+
+async function renderAgents(){
+  const box = document.getElementById('agents');
+  let d;
+  try{ d = await call('GET','/agents'); }
+  catch(err){
+    document.getElementById('strip').innerHTML = '';
+    box.innerHTML = '<div class="empty">Сайдкар не отвечает: '+esc(err.message)+
+      '<div class="note">Это сбой панели, а не агента. Проверьте, что вы вошли паролем панели, и обновите страницу.</div></div>';
+    return;
+  }
+  AGENTS = d.agents || [];
+  stripHTML(d);
+  renderAcct(d.account);
+  document.getElementById('upd').textContent = 'обновлено ' + new Date().toLocaleTimeString('ru-RU');
+  const sorted = AGENTS.slice().sort((a,b)=>(b.needs_attention?1:0)-(a.needs_attention?1:0) ||
+    (a.health==='warn'?0:1)-(b.health==='warn'?0:1) || a.id-b.id);
+  box.innerHTML = sorted.length
+    ? '<table><thead><tr><th>Агент</th><th>Расход / лимит</th><th>Остаток</th><th>Ключ и бот</th><th></th></tr></thead><tbody>'+
+      sorted.map(agentRow).join('')+'</tbody></table>'
+    : '<div class="empty">Агентов пока нет. Нажмите «+ Новый агент» — нужны имя, ключ DeepSeek и токен бота.</div>';
+  bind(box);
+  const run = AGENTS.find(a=>a.deploy_state === 'running');
+  if (run && !POLL) pollDeploy(run.id);
+}
+
+function bind(box){
+  box.querySelectorAll('[data-toggle]').forEach(b=>b.onclick=async()=>{
+    b.disabled = true;
+    const start = b.dataset.paused === '1';
+    say((start?'Запускаю: ':'Останавливаю: ')+'контейнер на сервере…');
+    try{ const r = await call('POST','/agents/'+b.dataset.toggle+'/'+(start?'start':'stop'));
+         say((start?'запуск — ':'стоп — ')+r.note, r.ok?'ok':'bad'); }
+    catch(e){ say(e.message,'bad'); }
+    renderAgents();
+  });
+  box.querySelectorAll('[data-stoptoday]').forEach(b=>b.onclick=async()=>{
+    b.disabled = true;
+    try{ const r = await call('POST','/agents/'+b.dataset.stoptoday+'/stop_today');
+         say('Остановлен до ' + r.stop_until.slice(0,10) + ' 00:00 МСК, утром включится сам · ' + r.note, r.ok?'ok':'bad'); }
+    catch(e){ say(e.message,'bad'); }
+    renderAgents();
+  });
+  box.querySelectorAll('[data-deploy]').forEach(b=>b.onclick=async()=>{
+    const a = AGENTS.find(x=>String(x.id)===b.dataset.deploy);
+    if(!confirm('Развернуть агента «'+(a?a.display_name:'')+'» на сервере?\nСоздастся контейнер и том памяти. Обновления потом не стирают память.')) return;
+    b.disabled = true; b.textContent = '…';
+    const box2 = document.getElementById('deploybox');
+    box2.innerHTML = '<div class="deploy"><span class="spin">⟳</span> Ставлю задачу разворота…</div>';
+    try{ await call('POST','/agents/'+b.dataset.deploy+'/deploy'); pollDeploy(b.dataset.deploy); }
+    catch(e){ box2.innerHTML = `<div class="deploy bad">Разворот не начался: ${esc(e.message)}</div>`; }
+    renderAgents();
+  });
+  box.querySelectorAll('[data-probe]').forEach(b=>b.onclick=async()=>{
+    b.disabled = true; b.textContent = 'Проверяю…';
+    try{ const r = await call('POST','/agents/'+b.dataset.probe+'/probe'); say(r.probe, r.ok?'ok':'bad'); }
+    catch(e){ say(e.message,'bad'); }
+    renderAgents();
+  });
+  box.querySelectorAll('[data-lim]').forEach(inp=>{
+    const save = async () => {
+      const v = Number(inp.value);
+      if (!isFinite(v) || v < 0) { say('Лимит — число в долларах','bad'); return; }
+      try{ const r = await call('PATCH','/agents/'+inp.dataset.lim, {quota_usd_day: v});
+           say('Лимит сохранён: $'+Number(r.limit_usd).toFixed(2)+' в день','ok'); }
+      catch(e){ say(e.message,'bad'); }
+      renderAgents();
+    };
+    inp.onkeydown = ev => { if (ev.key === 'Enter'){ ev.preventDefault(); inp.blur(); save(); } if (ev.key === 'Escape') renderAgents(); };
+    inp.onblur = () => {};
+  });
+  box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openAgentCard(b.dataset.open));
+}
+
+async function openAgentCard(id){
+  const tr = document.querySelector('tr[data-row="'+id+'"]');
+  if (!tr) return;
+  const next = tr.nextElementSibling;
+  if (next && next.classList.contains('jrow')){ next.remove(); return; }
+  const jr = document.createElement('tr');
+  jr.className = 'jrow';
+  jr.innerHTML = '<td colspan="5"><div class="acard"><div class="s">загрузка…</div></div></td>';
+  tr.after(jr);
+  const box = jr.querySelector('.acard');
+  const ag = (typeof AGENTS!=='undefined' ? AGENTS : []).find(x=>String(x.id)===String(id)) || {};
+  const FAIL = [];
+  const safe = async (p, d) => { try { return await call('GET', p); } catch(e) { FAIL.push(p.split('/').pop() + ': ' + e.message); return d; } };
+  const [msgs, u7, per, sch, sk, ev] = await Promise.all([
+    safe('/agents/'+id+'/messages?limit=8', {messages:[]}),
+    safe('/agents/'+id+'/usage7', {days:[]}),
+    safe('/agents/'+id+'/persona', {persona:''}),
+    safe('/agents/'+id+'/schedules', {schedules:[]}),
+    safe('/agents/'+id+'/skills', {skills:[]}),
+    safe('/events?agent='+id+'&limit=8', {events:[]}),
+  ]);
+    const msgRows = (msgs.messages||[]).map(m=>`<div class="msgline" data-m="${m.id}">
+      <div class="s">${esc(m.ts)} · ${money(m.cost_usd)} · ${m.tokens_in}/${m.tokens_out} ток. · ${m.channel||''}</div>
+      <div class="s">вопрос ${m.user_chars||0} симв. · ответ ${m.answer_chars||0} симв.</div>
+      ${m.error_code?`<div class="s">ошибка: ${esc(m.error_code)}</div>`:''}
+      <div class="acts"><button class="ghost" data-rate="1" data-mid="${m.id}" ${m.rating===1?'style="color:var(--ok);border-color:var(--ok)"':''}>👍</button>
+      <button class="ghost" data-rate="-1" data-mid="${m.id}" ${m.rating===-1?'style="color:var(--bad);border-color:var(--bad)"':''}>👎</button></div></div>`).join('');
+  const dayRows = (u7.days||[]).map(d=>`<li>${esc(d.date)} · <b>${money(d.cost_usd)}</b> · пик ${money(d.peak_usd)} / вне ${money(d.offpeak_usd)}</li>`).join('');
+  const schRows = (sch.schedules||[]).map(x=>`<li><label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;color:var(--txt);font-size:13.5px">
+      <input type="checkbox" data-sch="${x.id}" ${x.enabled?'checked':''} style="width:auto">
+      <span><b>${esc(x.at_time)}</b> · ${esc(x.title)} <span class="s">${esc(x.prompt||'').slice(0,60)}</span></span></label></li>`).join('');
+  const skRows = (sk.skills||[]).map(x=>`<button class="chip ${x.enabled?'on':''}" data-skill="${esc(x.name)}" data-on="${x.enabled?1:0}">${esc(x.name)}</button>`).join('');
+  const evRows = (ev.events||[]).map(e=>`<li class="${e.severity==='bad'?'bad':''}">${esc(e.ts)} · <b>${esc(e.action)}</b>${e.result?' — '+esc(e.result):''}</li>`).join('');
+  const failHTML = FAIL.length
+    ? `<div class="alert warn" style="margin:0 0 4px"><span>⚠️</span><div><b>Часть данных не загрузилась</b>
+        <div class="s">${esc(FAIL.join('; '))} — это не «пусто», это ошибка доступа или сайдкара.</div></div></div>` : '';
+  box.innerHTML = failHTML + `
+    <div class="jbox">
+      <div><h4>Сообщения и цена · всего ${msgs.count||0}, средняя ${money(msgs.avg_cost_usd||0)}, 👍 ${msgs.good||0} / 👎 ${msgs.bad||0}</h4>
+        ${msgRows || '<div class="s">агент ещё не присылал сообщений</div>'}</div>
+      <div><h4>Расход за 7 дней</h4><ul class="ev">${dayRows || '<li>расхода не было</li>'}</ul>
+        <h4 style="margin-top:14px">Записи панели</h4><ul class="ev">${evRows || '<li>записей нет</li>'}</ul></div>
+    </div>
+    <div class="jbox">
+      <div><h4>Персона</h4>
+        <textarea id="per-${id}" rows="4" placeholder="Кто агент, как говорит, что важно">${esc(per.persona||'')}</textarea>
+        <div style="margin-top:8px"><button class="ghost" data-savepersona="${id}">Сохранить персону</button></div></div>
+      <div><h4>Кому отвечать</h4>
+        <input id="allow-${id}" placeholder="ID или @ник, через запятую — пусто: всем" value="${esc(ag.allow_users||'')}" spellcheck="false">
+        <div class="s" style="margin-top:4px">${(ag.allow_users||'').trim() ? 'ограничено списком' : 'сейчас отвечает любому, кто напишет'}</div>
+        <div style="margin-top:6px"><button class="ghost" data-saveallow="${id}">Сохранить доступ</button></div>
+        <h4 style="margin-top:14px">Задачи по расписанию</h4><ul class="ev">${schRows || '<li>задач нет</li>'}</ul>
+        <div class="row" style="margin-top:8px;grid-template-columns:70px 1fr">
+          <input id="sch-time-${id}" placeholder="09:00" style="text-align:center">
+          <input id="sch-title-${id}" placeholder="что сделать, например: сводка почты">
+        </div>
+        <div style="margin-top:6px"><button class="ghost" data-addsch="${id}">+ Задача</button></div></div>
+    </div>
+    <div><h4>Ключ, модель, лимит</h4>
+      <div class="row" style="grid-template-columns:1fr 110px">
+        <div><label>Имя</label><input id="nm-${id}" value="${esc(ag.display_name||'')}"></div>
+        <div><label>Лимит $/день</label><input id="lim-${id}" type="number" step="0.01" min="0" value="${Number(ag.quota_usd_day||0).toFixed(2)}"></div>
+      </div>
+      <div style="margin-top:8px"><label>Модель</label>
+        <select id="mdl-${id}">
+          <option value="deepseek-flash" ${(ag.model||'')==='deepseek-flash'?'selected':''}>deepseek-flash — $0.30 / $1.20 за 1М</option>
+          <option value="deepseek-v4-pro" ${(ag.model||'')==='deepseek-v4-pro'?'selected':''}>deepseek-v4-pro — $1.32 / $3.96 за 1М</option>
+        </select></div>
+      <label style="margin-top:12px">Ключ DeepSeek — сейчас ${esc(ag.key_mask||'—')}</label>
+      <input id="key-${id}" placeholder="вставьте новый ключ или оставьте пустым" spellcheck="false" autocomplete="off">
+      <label style="margin-top:10px">Токен бота — сейчас ${esc(ag.bot_mask||'—')} ${ag.bot_username?'· @'+esc(ag.bot_username):''}</label>
+      <input id="bot-${id}" placeholder="вставьте новый токен или оставьте пустым" spellcheck="false" autocomplete="off">
+      <div style="margin-top:10px"><button data-savesettings="${id}">Сохранить и перезапустить</button></div>
+      <div class="s" style="margin-top:6px">Смена ключа, бота или модели пересоздаёт контейнер — около 15 секунд, память агента сохраняется.</div>
+    </div>
+    <div><h4>Навыки — выключенный агент не использует</h4>
+      <div class="chips">${skRows || '<span class="s">агент ещё не сообщил навыки</span>'}</div>
+      <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line)">
+        <button class="ghost" data-del="${id}" style="color:var(--bad);border-color:rgba(239,83,80,.4)">Удалить агента</button>
+        <span class="s">вместе с файлом ключей и историей расхода</span></div></div>`;
+
+  box.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
+    const nm = prompt('Удаление агента «'+(ag.display_name||'')+'» вместе с файлом ключей.\nВведите имя агента для подтверждения:');
+    if (nm === null) return;
+    if (nm.trim() !== (ag.display_name||'')){ say('Имя не совпало — не удаляю','bad'); return; }
+    try{ await call('DELETE','/agents/'+b.dataset.del+'?confirm='+encodeURIComponent(ag.slug)); say('Агент удалён','ok'); jr.remove(); }
+    catch(e){ say(e.message,'bad'); }
+    renderAgents();
+  });
+  box.querySelectorAll('[data-rate]').forEach(b=>b.onclick=async()=>{
+    try{ await call('POST','/messages/'+b.dataset.mid+'/rating',{rating:Number(b.dataset.rate)});
+         b.style.color = b.dataset.rate==='1' ? 'var(--ok)' : 'var(--bad)'; }catch(e){ say(e.message,'bad'); }
+  });
+  box.querySelectorAll('[data-savepersona]').forEach(b=>b.onclick=async()=>{
+    const t = box.querySelector('#per-'+b.dataset.savepersona).value;
+    try{ await call('PATCH','/agents/'+b.dataset.savepersona+'/persona',{persona:t}); say('Персона сохранена','ok'); }
+    catch(e){ say(e.message,'bad'); }
+  });
+  box.querySelectorAll('[data-savesettings]').forEach(b=>b.onclick=async()=>{
+    const tl = b.dataset.savesettings;
+    const body = {
+      display_name: box.querySelector('#nm-'+tl).value.trim(),
+      model: box.querySelector('#mdl-'+tl).value,
+      quota_usd_day: Number(box.querySelector('#lim-'+tl).value||0),
+      deepseek_key: box.querySelector('#key-'+tl).value.trim(),
+      bot_token: box.querySelector('#bot-'+tl).value.trim(),
+    };
+    b.disabled = true; say('Проверяю ключи и перезапускаю агента…');
+    try{
+      const r = await call('PATCH','/agents/'+tl+'/settings', body);
+      say((r.probe?r.probe+' · ':'')+'сохранено, контейнер пересоздан','ok');
+      renderAgents(); jr.remove();
+    }catch(e){ say(e.message,'bad'); }
+    b.disabled = false;
+  });
+  box.querySelectorAll('[data-saveallow]').forEach(b=>b.onclick=async()=>{
+    const v = box.querySelector('#allow-'+b.dataset.saveallow).value.trim();
+    try{ const r = await call('PATCH','/agents/'+b.dataset.saveallow+'/allow',{allow_users:v});
+         say(r.note||'Сохранено','ok'); renderAgents(); }
+    catch(e){ say(e.message,'bad'); }
+  });
+  box.querySelectorAll('[data-sch]').forEach(c=>c.onchange=async()=>{
+    const row = c.closest('li');
+    try{ await call('PATCH','/agents/'+id+'/schedules/'+c.dataset.sch,{enabled:c.checked}); say(c.checked?'Задача включена':'Задача выключена','ok'); }
+    catch(e){ say(e.message,'bad'); }
+  });
+  box.querySelectorAll('[data-addsch]').forEach(b=>b.onclick=async()=>{
+    const t = box.querySelector('#sch-time-'+id).value.trim(), ti = box.querySelector('#sch-title-'+id).value.trim();
+    if (!t || !ti) return say('нужны время и что сделать','bad');
+    try{ await call('POST','/agents/'+id+'/schedules',{title:ti,prompt:ti,at_time:t,days:'12345'});
+         say('Задача добавлена (по будням)','ok'); openAgentCard(id); }
+    catch(e){ say(e.message,'bad'); }
+  });
+  box.querySelectorAll('[data-skill]').forEach(b=>b.onclick=async()=>{
+    const on = b.dataset.on === '1' ? 0 : 1;
+    try{ await call('PATCH','/agents/'+id+'/skills/'+b.dataset.skill,{enabled:!!on});
+         b.dataset.on = String(on); b.classList.toggle('on', !!on); }catch(e){ say(e.message,'bad'); }
+  });
+}
+
+document.getElementById('addtoggle').onclick = () => {
+  const f = document.getElementById('formbox');
+  f.hidden = !f.hidden;
+  if (!f.hidden) f.querySelector('input').focus();
+};
+
+document.getElementById('addform').addEventListener('submit', async ev=>{
+  ev.preventDefault();
+  const f = ev.target, btn = document.getElementById('submitbtn');
+  const data = Object.fromEntries(new FormData(f).entries());
+  data.quota_usd_day = Number(data.quota_usd_day || 0);
+  btn.disabled = true; say('Проверяю ключ и бота…');
+  try{
+    const r = await call('POST','/agents', data);
+    const a = r.agent;
+    say(r.probe_ok ? `${a.display_name}: ключи рабочие, агент в реестре` : `${a.display_name}: создан, но ${a.probe}`, r.probe_ok?'ok':'bad');
+    f.reset();
+    document.getElementById('formbox').hidden = true;
+    renderAgents();
+  }catch(e){ say(e.message,'bad'); }
+  btn.disabled = false;
+});
+
+async function loadSnapshot(){
+  try{
+    const r = await fetch('olimp-panel.json?t='+Date.now(), {cache:'no-store'});
+    const d = await r.json();
+    document.getElementById('phase').textContent = d.phase || 'фаза A4';
+    document.getElementById('stamp').textContent = 'снимок: ' + ago(d.generated_at);
+    const s = d.server || {}, mem = s.mem || null;
+    const up = s.reachable ? '<span style="color:var(--ok)">сервер отвечает</span>'
+              : '<span style="color:var(--warn)">нет ответа по SSH</span>';
+    document.getElementById('server').innerHTML = [
+      card('Машина', 'olimp-01', s.reachable ? 'связь есть' : 'нет связи'),
+      card('Доступ', s.reachable ? 'есть' : 'нет', up),
+      card('Память', mem ? `${mem.used_mb} / ${mem.total_mb} МБ` : '—', mem ? `свободно ${mem.available_mb} МБ` : ''),
+      card('Диск', s.disk ? `${s.disk.used} / ${s.disk.size}` : '—', s.disk ? `свободно ${s.disk.avail}` : ''),
+      card('Контейнеры', s.containers!=null ? s.containers : '—', 'агентских сервисов'),
+      card('Стоимость', euros(d.server_cost_eur_month), 'в месяц за сервер'),
+    ].join('');
+    const t = d.tenants || [];
+    document.getElementById('tenants').innerHTML = t.length
+      ? '<table><thead><tr><th>Клиент</th><th>Slug</th><th>План</th><th>Статус</th><th>Расход</th></tr></thead><tbody>'+
+        t.map(x=>`<tr><td><b>${esc(x.display_name||'—')}</b></td><td><code>${esc(x.slug)}</code></td><td>${esc(x.plan||'—')}</td><td>${esc(x.status)}</td><td>${euros(x.cost_usd||0)}</td></tr>`).join('')+'</tbody></table>'
+      : '<div class="empty" style="margin-top:12px">Экземпляров пока нет.</div>';
+    document.getElementById('roadmap').innerHTML = (d.roadmap||[]).map(([id,txt,st])=>{
+      const cls = st==='готово'?'ok':st==='следующая'?'next':'wait';
+      return `<tr><td><b>${esc(id)}</b></td><td>${esc(txt)}</td><td><span class="b ${cls}">${esc(st)}</span></td></tr>`;
+    }).join('');
+    const ev = d.events||[];
+    document.getElementById('events').innerHTML = ev.length
+      ? '<ul class="ev">'+ev.map(e=>`<li>${esc(e.ts)} · <b>${esc(e.actor||'—')}</b> · ${esc(e.action)}${e.result?' → '+esc(e.result):''}</li>`).join('')+'</ul>'
+      : '<div class="empty">Пока пусто: действий не было.</div>';
+  }catch(err){
+    document.getElementById('stamp').textContent = 'снимок недоступен: ' + err.message;
+  }
+}
+
+function busy(){
+  if (document.querySelector('#agents .jrow')) return true;            // открытая карточка агента
+  const el = document.activeElement;
+  if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && document.getElementById('agents').contains(el)) return true;
+  const f = document.getElementById('formbox');
+  if (f && !f.hidden) return true;                                      // идёт создание агента
+  return false;
+}
+document.getElementById('reload').onclick = () => { renderAgents(); loadSnapshot(); };
+renderAgents(); loadSnapshot();
+setInterval(() => { if (!busy()) renderAgents(); }, 30000);   // ввод и открытые карточки не сгрызаем
+setInterval(loadSnapshot, 60000);
+</script>
+</body>
+</html>

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="/static/agentnya-favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/agentnya-favicon-32.png">
+<link rel="apple-touch-icon" href="/static/agentnya-apple-touch-icon.png">
+<meta name="theme-color" content="#0071e3">
+
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Гера — давай познакомимся</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  :root{
+    --bg:#0a0f1c; --card:#151b2e; --card2:#1d2440; --line:#2b3457;
+    --txt:#eef2ff; --dim:#9aa4c9; --acc:#7aa8ff; --acc2:#c79bff; --mint:#63e6a8; --warm:#ffd08a;
+  }
+  html,body{margin:0;min-height:100%}
+  body{
+    background:
+      radial-gradient(800px 460px at 12% -8%, rgba(122,168,255,.22), transparent 62%),
+      radial-gradient(700px 440px at 92% 4%, rgba(199,155,255,.20), transparent 58%),
+      radial-gradient(600px 400px at 50% 110%, rgba(99,230,168,.10), transparent 60%),
+      linear-gradient(180deg,var(--bg),#070a14 70%);
+    color:var(--txt);
+    font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    padding:18px 16px 40px;display:flex;justify-content:center;
+  }
+  .wrap{width:100%;max-width:520px}
+  .brand{display:flex;align-items:center;gap:10px;margin-bottom:16px;color:var(--dim);font-size:13px;letter-spacing:.05em;text-transform:uppercase}
+  .ava{width:30px;height:30px;border-radius:11px;display:grid;place-items:center;font-weight:800;color:#0a0f1c;
+    background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 6px 18px -6px rgba(122,168,255,.7)}
+  .card{background:linear-gradient(180deg,rgba(29,36,64,.94),rgba(21,27,46,.94));
+    border:1px solid var(--line);border-radius:22px;padding:22px 20px;
+    box-shadow:0 22px 50px -22px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.05)}
+  h1{font-size:26px;line-height:1.2;margin:0 0 10px;letter-spacing:-.02em}
+  h1 em{font-style:normal;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  p{margin:0 0 14px;color:var(--dim)}
+  .big{font-size:19px;color:var(--txt);font-weight:650;margin:0 0 6px;line-height:1.35}
+  .sub{color:var(--dim);font-size:14px;margin:0 0 16px}
+  .opts{display:flex;flex-direction:column;gap:10px}
+  button{font:inherit;color:var(--txt);background:var(--card2);border:1px solid var(--line);
+    border-radius:14px;padding:14px 16px;text-align:left;cursor:pointer;transition:.15s;width:100%;
+    display:flex;align-items:center;gap:11px}
+  button:hover{border-color:#3f4d92;background:#242c52;transform:translateY(-1px)}
+  button:active{transform:none}
+  button .em{font-size:19px;flex:0 0 24px;text-align:center;line-height:1}
+  .cta{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#0a0f1c;font-weight:750;
+    border:0;justify-content:center;text-align:center;padding:16px;font-size:17px}
+  .cta:hover{filter:brightness(1.07)}
+  .ghost{background:transparent;color:var(--dim);border-color:transparent;justify-content:center;font-size:14px;padding:11px}
+  .ghost:hover{color:var(--txt);background:rgba(255,255,255,.04)}
+  .row{display:flex;gap:10px}
+  .row>*{flex:1}
+  .bar{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+  .bar .track{flex:1;height:6px;border-radius:99px;background:#232a46;overflow:hidden}
+  .bar .fill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--acc),var(--acc2));transition:width .3s}
+  .bar span{font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+  input[type=text]{width:100%;font:inherit;color:var(--txt);background:#0e1428;border:1px solid var(--line);
+    border-radius:14px;padding:14px 16px;outline:none}
+  input[type=text]:focus{border-color:var(--acc)}
+  dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:9px 14px;font-size:14.5px}
+  dt{color:var(--dim);white-space:nowrap}
+  dd{margin:0}
+  .note{margin-top:16px;padding:14px 16px;border-radius:16px;background:rgba(99,230,168,.08);
+    border:1px solid rgba(99,230,168,.28);color:#d5ffe9;font-size:14.5px;line-height:1.55}
+  .warn{margin-top:12px;padding:13px 15px;border-radius:14px;background:rgba(255,208,138,.08);
+    border:1px solid rgba(255,208,138,.28);color:#ffe9c4;font-size:13.5px}
+  .fade{animation:fade .26s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+  .foot{text-align:center;color:#5b6390;font-size:12px;margin-top:20px}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><span class="ava">Г</span> Гера · знакомство</div>
+  <div id="app"></div>
+  <div class="foot">10 вопросов кнопками · 2 минуты · данные не уходят наружу</div>
+</div>
+
+<script>
+const Q = [
+  {id:'name', em:'👋', q:'Как тебя зовут?', type:'text', hint:'Только имя, без фамилии',
+   skip:'Позову тебя Друг', opts:[{t:'Я напишу сам', e:'✍️'}]},
+  {id:'age', em:'🎂', q:'Сколько тебе лет?', opts:[
+    {t:'5–6', e:'🌱'},{t:'7–8', e:'🌿'},{t:'9–10', e:'🌳'},{t:'11–12', e:'🌲'},{t:'13–14', e:'🏔'}]},
+  {id:'grade', em:'🎒', q:'В каком ты классе?', opts:[
+    {t:'1–2', e:'1️⃣'},{t:'3–4', e:'3️⃣'},{t:'5–6', e:'5️⃣'},{t:'7–8', e:'7️⃣'},{t:'9 и старше', e:'9️⃣'}]},
+  {id:'school', em:'📚', q:'Что в школе нравится больше всего?', opts:[
+    {t:'Математика', e:'➗'},{t:'Чтение', e:'📖'},{t:'Рисование', e:'🎨'},
+    {t:'Физкультура', e:'🏃'},{t:'Перемена!', e:'🔔'},{t:'Пока ничего', e:'😐'}]},
+  {id:'hobby', em:'⚡', q:'Чем любишь заниматься?', opts:[
+    {t:'Рисую', e:'🖌'},{t:'Играю в игры', e:'🎮'},{t:'Спорт', e:'⚽'},
+    {t:'Музыка', e:'🎧'},{t:'Роботы и техника', e:'🤖'},{t:'Животные', e:'🐾'}]},
+  {id:'game', em:'🎯', q:'Во что играешь чаще всего?', opts:[
+    {t:'Minecraft', e:'🟫'},{t:'Lego', e:'🧱'},{t:'Футбол', e:'🥅'},
+    {t:'Шахматы', e:'♟'},{t:'Рисую или мастерю', e:'✂️'},{t:'Другое', e:'✨'}]},
+  {id:'pet', em:'🐾', q:'Есть питомец?', opts:[
+    {t:'Кошка', e:'🐈'},{t:'Собака', e:'🐕'},{t:'Рыбки', e:'🐟'},
+    {t:'Птичка', e:'🐦'},{t:'Хомяк', e:'🐹'},{t:'Нет, но хочу', e:'🌙'}]},
+  {id:'hard', em:'🌧', q:'Что тебе бывает трудно?', opts:[
+    {t:'Уроки', e:'📝'},{t:'Утром вставать', e:'⏰'},{t:'Знакомиться', e:'👥'},
+    {t:'Запоминать', e:'🧠'},{t:'Иногда грустно', e:'💙'},{t:'Ничего', e:'🙂'}]},
+  {id:'help', em:'🤝', q:'Чем я могу тебе помочь?', sub:'Выбери, что хочется', opts:[
+    {t:'Объяснить урок', e:'➗'},{t:'Придумать историю', e:'📖'},
+    {t:'Помочь с идеей', e:'💡'},{t:'Просто поговорить', e:'💬'}]},
+  {id:'address', em:'💬', q:'Как тебе нравится, чтобы я обращалась?', opts:[
+    {t:'По имени', e:'🙂'},{t:'Дружище', e:'🤝'},{t:'Малыш', e:'🌤'},
+    {t:'Как учитель', e:'🎓'},{t:'Просто на «ты»', e:'✨'}]}
+];
+
+const A = {};
+let step = -1;
+const app = document.getElementById('app');
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function render(){
+  if(step < 0) return welcome();
+  if(step >= Q.length) return done();
+  return question(Q[step]);
+}
+
+function welcome(){
+  app.innerHTML = `<div class="card fade">
+    <h1>Привет! Меня зовут <em>Гера</em> 👋</h1>
+    <p>Я помогаю с уроками, придумываю истории и отвечаю на вопросы.<br>Давай познакомимся — чтобы я говорила с тобой так, как тебе нравится.</p>
+    <div class="opts">
+      <button class="cta" onclick="go(0)">Давай познакомимся ✨</button>
+      <button onclick="about()"><span class="em">❓</span><span>А что ты умеешь?</span></button>
+    </div>
+  </div>`;
+}
+
+function about(){
+  app.innerHTML = `<div class="card fade">
+    <h1>Что я умею</h1>
+    <div class="opts" style="margin-bottom:14px">
+      <button onclick="go(0)"><span class="em">➗</span><span>Объяснять уроки простыми словами<span class="sub">математика, русский, окружающий мир</span></span></button>
+      <button onclick="go(0)"><span class="em">📖</span><span>Придумывать истории<span class="sub">про тебя, про животных, про что захочешь</span></span></button>
+      <button onclick="go(0)"><span class="em">💡</span><span>Помогать с идеями<span class="sub">поделки, рисунки, школьные проекты</span></span></button>
+      <button onclick="go(0)"><span class="em">💬</span><span>Просто разговаривать<span class="sub">если грустно или скучно</span></span></button>
+    </div>
+    <p style="font-size:13.5px">Я не спрашиваю фамилию, школу и адрес. Всё, что ты расскажешь, остаётся у тебя.</p>
+    <div class="opts"><button class="cta" onclick="go(0)">Хорошо, начинаем</button></div>
+  </div>`;
+}
+
+function question(q){
+  const n = step + 1, pct = Math.round(step / Q.length * 100);
+  const opts = q.opts.map((o,i)=>`<button onclick="pick('${q.id}','${esc(o.t)}')">
+      <span class="em">${o.e}</span><span>${esc(o.t)}</span></button>`).join('');
+  const free = q.type === 'text' ? `
+    <div class="row" style="margin-top:6px">
+      <input type="text" id="free" maxlength="24" placeholder="${esc(q.hint)}" onkeydown="if(event.key==='Enter')takeFree('${q.id}')">
+      <button style="flex:0 0 92px;justify-content:center" onclick="takeFree('${q.id}')">Готово</button>
+    </div>` : '';
+  app.innerHTML = `<div class="card fade">
+    <div class="bar"><div class="track"><div class="fill" style="width:${pct}%"></div></div><span>${n}/${Q.length}</span></div>
+    <div class="big">${q.em} ${esc(q.q)}</div>
+    ${q.sub?`<div class="sub">${esc(q.sub)}</div>`:''}
+    <div class="opts">${q.type==='text'?'':opts}</div>
+    ${free}
+    <div class="opts" style="margin-top:14px">
+      ${q.skip?`<button class="ghost" onclick="pick('${q.id}','${esc(q.skip)}')">${esc(q.skip)} →</button>`:''}
+      <button class="ghost" onclick="back()">← назад</button>
+    </div>
+    ${A[q.id]?`<p style="margin:10px 0 0;font-size:13px">Сейчас: <b style="color:var(--txt)">${esc(A[q.id])}</b></p>`:''}
+  </div>`;
+  const inp = document.getElementById('free'); if(inp) setTimeout(()=>inp.focus(),120);
+}
+
+function pick(id,val){ if(val==='Позову тебя Друг') val='Друг'; A[id]=val; next(); }
+function takeFree(id){
+  const v=(document.getElementById('free').value||'').trim();
+  A[id]= v ? (v[0].toUpperCase()+v.slice(1)) : 'Друг'; next();
+}
+function next(){ step++; render(); window.scrollTo({top:0,behavior:'smooth'}); }
+function back(){ step = step>0 ? step-1 : -1; render(); }
+function go(i){ step=i; render(); window.scrollTo({top:0,behavior:'smooth'}); }
+
+function done(){
+  const v = k => A[k] || '—';
+  const addr = v('address') === 'По имени' ? v('name') : v('address');
+  const name = v('name');
+  app.innerHTML = `<div class="card fade">
+    <h1>Вот что я о тебе узнала ✨</h1>
+    <p style="margin-top:-4px">Спасибо, ${esc(addr === v('address') ? name : addr)}!</p>
+    <dl>
+      <dt>Имя</dt><dd>${esc(name)}</dd>
+      <dt>Возраст</dt><dd>${esc(v('age'))}</dd>
+      <dt>Класс</dt><dd>${esc(v('grade'))}</dd>
+      <dt>В школе</dt><dd>${esc(v('school'))}</dd>
+      <dt>Увлечение</dt><dd>${esc(v('hobby'))}</dd>
+      <dt>Игры</dt><dd>${esc(v('game'))}</dd>
+      <dt>Питомец</dt><dd>${esc(v('pet'))}</dd>
+      <dt>Трудно</dt><dd>${esc(v('hard'))}</dd>
+      <dt>Помочь</dt><dd>${esc(v('help'))}</dd>
+      <dt>Обращение</dt><dd>${esc(addr)}</dd>
+    </dl>
+    <div class="note">Дальше я буду говорить с тобой ${esc(addr === 'Как учитель' ? 'спокойно и понятно, как учитель' : 'по-дружески')}${A.hard && A.hard!=='Ничего' ? ', и помню, что бывает трудно: '+esc(A.hard.toLowerCase()) : ''}. Если что-то не так — скажи «Гера, давай по-другому», и я поменяю.</div>
+    <div class="opts" style="margin-top:16px">
+      <button class="cta" onclick="demo('${esc(v('help'))}')">Попробуем? ${esc(v('help'))} →</button>
+      <button onclick="back()"><span class="em">✏️</span><span>Изменить ответ</span></button>
+      <button onclick="parent()"><span class="em">📄</span><span>Показать родителю</span></button>
+    </div>
+    <div class="warn">Родителю: фамилия, школа, адрес и фото не запрашиваются. Данные остаются в этом аккаунте, их можно удалить одной кнопкой.</div>
+  </div>`;
+}
+
+function demo(kind){
+  const n = A.name || 'Друг';
+  const addr = A.address === 'По имени' ? n : (A.address || n);
+  const bodies = {
+    'Объяснить урок': `Конечно, ${esc(addr)}. Скажи, какой предмет и какая тема — объясню по шагам, простыми словами. Если что-то непонятно, скажи «ещё проще» — переформулирую.`,
+    'Придумать историю': `Сейчас придумаю. Про кого? Могу про ${esc(A.pet && A.pet!=='Нет, но хочу' ? A.pet.toLowerCase() : 'зверя из твоих игр')}, про ${esc((A.hobby||'твоё увлечение').toLowerCase())} или про тебя. Скажи «дальше» — продолжу.`,
+    'Помочь с идеей': `Давай придумаем вместе. Скажи, для чего идея: поделка, рисунок или проект. Я предложу три варианта — выберешь, который нравится.`,
+    'Просто поговорить': `Я рядом, ${esc(addr)}. Расскажи, что случилось или что хочется обсудить — я не буду ругать и не расскажу никому.`
+  };
+  app.innerHTML = `<div class="card fade">
+    <div class="brand" style="margin-bottom:14px"><span class="ava">Г</span> Гера отвечает</div>
+    <div class="note" style="margin-top:0">${bodies[kind] || bodies['Просто поговорить']}</div>
+    <div class="opts" style="margin-top:16px">
+      <button onclick="done()"><span class="em">←</span><span>К моей карточке</span></button>
+      <button class="ghost" onclick="restart()">Начать знакомство заново</button>
+    </div>
+  </div>`;
+}
+
+function parent(){
+  const v = k => A[k] || '—';
+  const txt = `Знакомство с Герой — что записано\n\n` +
+    `Имя: ${v('name')}\nВозраст: ${v('age')}\nКласс: ${v('grade')}\n` +
+    `Нравится в школе: ${v('school')}\nУвлечение: ${v('hobby')}\nИгры: ${v('game')}\n` +
+    `Питомец: ${v('pet')}\nТрудно: ${v('hard')}\nПомощь: ${v('help')}\n` +
+    `Обращение: ${v('address')}\n\n` +
+    `Не запрашивались: фамилия, школа, адрес, фото, телефон, контакты.\nДанные можно удалить в любой момент.`;
+  const blob = new Blob([txt],{type:'text/plain;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download='gera-znakomstvo.txt'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+  if(navigator.clipboard) navigator.clipboard.writeText(txt).catch(()=>{});
+}
+
+function restart(){ for(const k in A) delete A[k]; step=-1; render(); window.scrollTo({top:0,behavior:'smooth'}); }
+render();
+</script>
+</body>
+</html>

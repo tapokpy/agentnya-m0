@@ -1,0 +1,11 @@
+[Unit]
+Description=Олимп: сторож агентов каждые 3 часа (интервал меняется здесь)
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=3h
+Persistent=true
+Unit=agentnya-watchdog.service
+
+[Install]
+WantedBy=timers.target
