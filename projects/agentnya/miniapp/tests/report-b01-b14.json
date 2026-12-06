@@ -1,0 +1,118 @@
+{
+  "generated_at": "2026-12-06T02:59:13Z",
+  "head": "02304d98679fa2c88c8a3130bc4586937040235d",
+  "code_tree": "ea555ed4c70cb979",
+  "dirty": false,
+  "contract_commit": "c61912b",
+  "tests_total": 55,
+  "tests_passed": 54,
+  "tests_failed": 0,
+  "tests_error": 0,
+  "tests_skipped": 1,
+  "scenarios_total": 14,
+  "passed": 12,
+  "failed": 0,
+  "skipped": 1,
+  "not_run": 1,
+  "seconds": 32.99,
+  "scenarios": [
+    {
+      "id": "B01",
+      "scenario": "Подлинная initData, зарегистрированный владелец, правильный bot",
+      "expected": "Сессия на 1800 секунд; backend назначает tenant/agent/chat из проверенной регистрации",
+      "status": "passed",
+      "tests": 2
+    },
+    {
+      "id": "B02",
+      "scenario": "Неверная подпись, чужой бот, повтор обмена, auth_date старше 300 с",
+      "expected": "Отказ; нет сессии, данных и действий",
+      "status": "passed",
+      "tests": 9
+    },
+    {
+      "id": "B03",
+      "scenario": "Сохранение стиля и перезапуск",
+      "expected": "Предпочтение применено; новый ход использует версию; 0 LLM, 0 reserve",
+      "status": "passed",
+      "tests": 3
+    },
+    {
+      "id": "B04",
+      "scenario": "Одновременный PATCH с одной версией",
+      "expected": "Одна успешная запись, один 409",
+      "status": "passed",
+      "tests": 1
+    },
+    {
+      "id": "B05",
+      "scenario": "Preview, закрытие/отмена",
+      "expected": "Нет job, turn_id, резерва, вызова модели, внешней отправки",
+      "status": "passed",
+      "tests": 3
+    },
+    {
+      "id": "B06",
+      "scenario": "Подтверждение после истечения/смены версии/прав",
+      "expected": "Отказ; 0 платных вызовов",
+      "status": "passed",
+      "tests": 4
+    },
+    {
+      "id": "B07",
+      "scenario": "Двойной клик, конкурентный execute, повтор после перезапуска",
+      "expected": "Один operation_id и один turn_id, один учёт; другой payload с тем же ключом -> 409",
+      "status": "passed",
+      "tests": 3
+    },
+    {
+      "id": "B08",
+      "scenario": "Два разных ключа для одного plan_id",
+      "expected": "Не создаётся второе задание; ранее созданная операция или конфликт",
+      "status": "passed",
+      "tests": 2
+    },
+    {
+      "id": "B09",
+      "scenario": "Бюджет исчерпан или учёт недоступен",
+      "expected": "Fail-closed; нет LLM-вызова; корректный отказ/освобождение резерва",
+      "status": "passed",
+      "tests": 2
+    },
+    {
+      "id": "B10",
+      "scenario": "LLM успешно, Telegram timeout с неопределённым результатом",
+      "expected": "Execution succeeded, delivery unknown; не повторять LLM и не слать вслепую",
+      "status": "passed",
+      "tests": 3
+    },
+    {
+      "id": "B11",
+      "scenario": "Чужая операция/предпочтение, подмена bot_hint",
+      "expected": "Отказ без утечки; синтетический второй tenant",
+      "status": "passed",
+      "tests": 3
+    },
+    {
+      "id": "B12",
+      "scenario": "Успешная доставка",
+      "expected": "Один фактический ответ от Тифона в зарегистрированный личный чат; учёт и скриншот",
+      "status": "skipped",
+      "tests": 1
+    },
+    {
+      "id": "B13",
+      "scenario": "Неизвестный action_id/лишние поля",
+      "expected": "422; без произвольного выполнения",
+      "status": "passed",
+      "tests": 7
+    },
+    {
+      "id": "B14",
+      "scenario": "Полный каталог после M1",
+      "expected": "Сайт и Mini App совпадают по ID/содержанию, 30 сценариев и 10 промптов; статусы проверены отдельно",
+      "status": "not_run",
+      "tests": 0
+    }
+  ]
+}

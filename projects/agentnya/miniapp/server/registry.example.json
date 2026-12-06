@@ -1,0 +1,27 @@
+{
+  "tenants": {
+    "synthetic-tenant": {
+      "agent_name": "Агентня",
+      "budget_tokens": 20000,
+      "estimate_tokens": 1200,
+      "actions": [
+        "style_test"
+      ]
+    }
+  },
+  "bots": {
+    "agentnya_main": {
+      "token_env": "AGENTNYA_BOT_TOKEN",
+      "tenant": "synthetic-tenant"
+    }
+  },
+  "users": {
+    "agentnya_main": {
+      "123456789": {
+        "tenant": "synthetic-tenant",
+        "chat_id": 123456789,
+        "status": "active"
+      }
+    }
+  }
+}
