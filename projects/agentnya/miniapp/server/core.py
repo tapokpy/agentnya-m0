@@ -24,6 +24,8 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 from urllib.parse import unquote_plus
 
+import setup_flow
+
 # --- ошибки контракта -------------------------------------------------------
 
 ERR_STATUS = {
@@ -91,9 +93,11 @@ def iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-STYLES = ("friendly", "business", "mentor", "expert", "listener")
+STYLES = (*setup_flow.STYLES, "friendly", "listener")
+EMOJI_MODES = tuple(setup_flow.EMOJI)
 DETAILS = ("auto", "brief", "detailed")
-DEFAULT_PREFS = {"style": "friendly", "detail": "auto", "custom_style": ""}
+# Retain the M1 wire default (friendly = conversational) for legacy clients.
+DEFAULT_PREFS = {"style": "friendly", "detail": "auto", "custom_style": "", "emoji": "medium"}
 
 # Тексты — из общего каталога сайта (sites/agentnya, блок 11 «Стили общения»).
 # Источник — блок 11 «стили общения» сайта Агентни (sites/agentnya/build_skills.py):
@@ -132,6 +136,12 @@ STYLE_TEXT = {
         "навязывай советы, когда я их не прошу. На прямой вопрос отвечай по существу.",
     ),
 }
+STYLE_TEXT.update({
+    "conversational": ("Собеседник", "Живой дружелюбный диалог.",
+                       "говори естественно и дружелюбно, задавай уместные вопросы"),
+    "concise": ("Лаконичный", "Минимум слов, максимум смысла.",
+                "излагай без воды, с нужными по задаче подробностями"),
+})
 DETAIL_TEXT = {
     "auto": "подбери по длине и сложности запроса",
     "brief": "кратко, без повторов и необязательных вступлений",
@@ -153,6 +163,7 @@ def build_prompt(snapshot: dict[str, Any]) -> str:
     parts = [
         f"Стиль ответа: {style_rule}",
         f"Детализация: {DETAIL_TEXT.get(detail, DETAIL_TEXT['auto'])}.",
+        f"Эмодзи: {setup_flow.EMOJI.get(snapshot.get('emoji', 'high'), setup_flow.EMOJI['high'])[1]} Не изменяй цитаты, код и URL. Безопасность не зависит от оформления.",
         f"Запрос: {SAMPLE_REQUEST}",
         "Не выдумывай навыки, которых нет в каталоге Агентни.",
     ]
@@ -166,6 +177,7 @@ def build_requirements(snapshot: dict[str, Any]) -> list[str]:
     return [
         f"Стиль: {STYLE_TEXT.get(snapshot.get('style', 'friendly'), STYLE_TEXT['friendly'])[0]}",
         f"Детализация: {DETAIL_LABEL.get(snapshot.get('detail', 'auto'), DETAIL_LABEL['auto'])}",
+        f"Эмодзи: {setup_flow.EMOJI.get(snapshot.get('emoji', 'high'), setup_flow.EMOJI['high'])[0]}",
         "Только навыки из каталога Агентни, без выдуманных",
     ]
 
@@ -537,7 +549,13 @@ class Store:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=FULL")
             self._conn.execute("PRAGMA busy_timeout=30000")
-            self._conn.executescript(SCHEMA)
+            self._conn.executescript(SCHEMA + setup_flow.SCHEMA)
+            # Migration is serialized across processes; old profiles keep R05 high.
+            self._conn.execute("BEGIN IMMEDIATE")
+            columns = {r[1] for r in self._conn.execute("PRAGMA table_info(preferences)")}
+            if "emoji" not in columns:
+                self._conn.execute("ALTER TABLE preferences ADD COLUMN emoji TEXT NOT NULL DEFAULT 'high'")
+            self._conn.execute("COMMIT")
         except BaseException:
             self._conn.close()
             raise
@@ -662,23 +680,27 @@ class PrefsService:
             if reset:
                 target.update({**DEFAULT_PREFS, "style": "friendly", "detail": "auto"})
             else:
-                for key in ("style", "detail", "custom_style"):
+                for key in ("style", "detail", "custom_style", "emoji"):
                     if key in payload:
                         target[key] = payload[key]
+            if (target["style"] not in STYLES or target["detail"] not in DETAILS
+                    or target["emoji"] not in EMOJI_MODES):
+                raise ApiError("INVALID_INPUT", "Недопустимая настройка")
             new_version = current["version"] + 1
             conn.execute(
-                "INSERT INTO preferences(tenant,agent,telegram_id,style,detail,custom_style,version,"
-                "applied_version,application_status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) "
+                "INSERT INTO preferences(tenant,agent,telegram_id,style,detail,custom_style,emoji,version,"
+                "applied_version,application_status,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) "
                 "ON CONFLICT(tenant,agent,telegram_id) DO UPDATE SET style=excluded.style,"
-                "detail=excluded.detail, custom_style=excluded.custom_style, version=excluded.version,"
+                "detail=excluded.detail, custom_style=excluded.custom_style, emoji=excluded.emoji, version=excluded.version,"
                 "applied_version=NULL, application_status='pending', updated_at=excluded.updated_at",
-                (*ctx.owner_key, target["style"], target["detail"], target["custom_style"],
+                (*ctx.owner_key, target["style"], target["detail"], target["custom_style"], target["emoji"],
                  new_version, None, "pending", now),
             )
         return {
             "style": target["style"],
             "detail": target["detail"],
             "custom_style": target["custom_style"],
+            "emoji": target["emoji"],
             "version": new_version,
             "applied_version": None,
             "application_status": "pending",
@@ -692,6 +714,7 @@ class PrefsService:
             "style": row["style"],
             "detail": row["detail"],
             "custom_style": row["custom_style"],
+            "emoji": row["emoji"],
             "version": row["version"],
             "applied_version": row["applied_version"],
             "application_status": row["application_status"],
@@ -1271,6 +1294,7 @@ class Service:
         self.clock = clock
         self.model = model
         self.prefs = PrefsService(store, clock)
+        self.setup = setup_flow.SetupService(store, ApiError, clock)
         self.rate_limit = rate_limit
         self.hooks = hooks or {}
         self.queue_max = int(queue_max)
@@ -1517,6 +1541,14 @@ class Service:
     def update_preferences(self, ctx: Ctx, payload: dict[str, Any]) -> dict[str, Any]:
         return self.prefs.patch(ctx, payload)
 
+    def setup_status(self, ctx: Ctx) -> dict[str, Any]:
+        _, tenant = self.check_access(ctx)
+        return {**self.setup.get(ctx, tenant.agent_name), "preferences": self.prefs.get(ctx)}
+
+    def setup_advance(self, ctx: Ctx, payload: dict[str, Any]) -> dict[str, Any]:
+        _, tenant = self.check_access(ctx)
+        return {**self.setup.advance(ctx, tenant.agent_name, payload), "preferences": self.prefs.get(ctx)}
+
     def preview(self, ctx: Ctx, payload: dict[str, Any]) -> dict[str, Any]:
         action_id = payload["action_id"]
         _, tenant = self.check_access(ctx, action_id)
@@ -1524,7 +1556,7 @@ class Service:
         if current["version"] != payload["expected_preferences_version"]:
             raise ApiError("VERSION_CONFLICT", "Настройки изменились, обновите экран")
         snapshot = {"style": current["style"], "detail": current["detail"],
-                    "custom_style": current["custom_style"], "version": current["version"]}
+                    "custom_style": current["custom_style"], "emoji": current["emoji"], "version": current["version"]}
         now = self.clock()
         plan_id = uuid.uuid4().hex
         prompt = build_prompt(snapshot)

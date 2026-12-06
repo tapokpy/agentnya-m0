@@ -37,10 +37,17 @@
       <p class="mp-demo" id="demo-note" hidden>Демонстрационный режим: агент не вызывается, сообщения не отправляются, расход условный.</p>
     </div>
 
+    <div class="mp-card" id="setup-card" hidden>
+      <h2 class="mp-h2">Знакомство с помощником</h2>
+      <p id="setup-message"></p>
+      <div class="mp-actions" id="setup-actions"></div>
+      <p class="mp-msg" id="setup-error" hidden></p>
+    </div>
+
     <div class="mp-card">
-      <h2 class="mp-h2">Стиль общения</h2>
-      <p class="mp-muted">Шесть стилей из каталога сайта. «Краткий» меняет детализацию и совместим с любым тоном.</p>
-      <div class="mp-styles" id="styles" role="radiogroup" aria-label="Стиль общения"></div>
+      <h2 class="mp-h2">Настройка ответов</h2>
+      <p class="mp-muted">Пять стилей, три уровня подробности и четыре режима эмодзи. Выбирай независимо.</p>
+      <div id="styles" aria-label="Настройка ответов"></div>
       <label class="mp-label" for="custom-style">Особые пожелания к стилю</label>
       <textarea class="mp-input" id="custom-style" maxlength="1000" rows="2"
                 placeholder="Необязательно, до 1000 символов"></textarea>

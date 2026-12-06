@@ -7,30 +7,9 @@
   const state = {
     token: null, demo: false, prefs: null, me: null,
     draft: null, dirty: false, plan: null, idem: null,
-    opId: null, timer: null, polling: false,
+    opId: null, timer: null, polling: false, setup: null, setupBusy: false,
   };
 
-  // Шесть стилей каталога сайта: пять тонов и «Краткий» (detail=brief).
-  const STYLES = [
-    ['friendly', 'style', 'Дружелюбный',
-      'Тёплое, естественное общение. Поддержка и понятные ответы без лишней официальности.',
-      '«Привет! Сделаю. Вот что важно учесть…»'],
-    ['business', 'style', 'Деловой',
-      'Профессионально и по делу: результат, решение, следующий шаг. Подходит для работы и переговоров.',
-      '«Итог: срок 12 декабря, риск — один подрядчик. Дальше: согласовать смету.»'],
-    ['brief', 'detail', 'Краткий',
-      'Минимум слов, максимум пользы. Только важная информация и необходимые действия.',
-      '«Готово: 3 экрана, срок 12 декабря.»'],
-    ['mentor', 'style', 'Наставник',
-      'Объясняет сложное простыми словами, помогает разобраться и освоить новое.',
-      '«Сначала разберёмся, зачем это нужно, потом — как сделать по шагам.»'],
-    ['expert', 'style', 'Эксперт',
-      'Глубокий анализ, точные формулировки, аргументы и технические детали.',
-      '«Шаг пикселя 2,5 мм даёт 3840 пикселей по ширине; ограничение — контроллер.»'],
-    ['listener', 'style', 'Собеседник',
-      'Внимательно слушает, задаёт уместные вопросы и помогает сформулировать мысли, не навязывая советы.',
-      '«Правильно понял, что вопрос про сроки? Уточните, какой объект.»'],
-  ];
   const CODES = {
     AUTH_INVALID: 'Вход не подтверждён. Откройте приложение из чата с ботом.',
     AUTH_EXPIRED: 'Данные входа устарели — закройте и откройте приложение заново.',
@@ -122,36 +101,115 @@
     const box = $('styles');
     box.textContent = '';
     const draft = state.draft || {};
-    STYLES.forEach(([id, kind, name, desc, example]) => {
-      const active = kind === 'detail' ? draft.detail === id : draft.style === id;
-      const card = el('button', 'mp-style');
-      card.type = 'button';
-      card.setAttribute('role', 'radio');
-      card.setAttribute('aria-checked', active ? 'true' : 'false');
-      card.dataset.id = id;
-      card.dataset.kind = kind;
-      card.appendChild(el('span', 'mp-style__dot'));
-      const body = el('span', 'mp-style__body');
-      body.appendChild(el('span', 'mp-style__name', name));
-      body.appendChild(el('span', 'mp-style__desc', desc));
-      body.appendChild(el('span', 'mp-style__example', example));
-      card.appendChild(body);
-      card.addEventListener('click', () => selectStyle(id, kind));
-      box.appendChild(card);
+    const cat = state.setup && state.setup.catalogue;
+    if (!cat) return;
+    const groups = [
+      ['style', 'Стиль общения', cat.styles],
+      ['detail', 'Подробность ответов', cat.details],
+      ['emoji', 'Количество эмодзи', cat.emoji],
+    ];
+    groups.forEach(([kind, title, entries]) => {
+      box.appendChild(el('h3', 'mp-label', title));
+      const group = el('div', 'mp-styles');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', title);
+      entries.forEach(({id, label, description, example}) => {
+        const current = kind === 'style' && draft.style === 'friendly' ? 'conversational' : draft[kind];
+        const active = current === id;
+        const card = el('button', 'mp-style');
+        card.type = 'button';
+        card.setAttribute('aria-pressed', String(active));
+        card.appendChild(el('span', 'mp-style__dot'));
+        const body = el('span', 'mp-style__body');
+        body.appendChild(el('span', 'mp-style__name', label));
+        if (description) body.appendChild(el('span', 'mp-style__desc', description));
+        if (example) body.appendChild(el('span', 'mp-style__example', example));
+        card.appendChild(body);
+        card.addEventListener('click', () => selectStyle(id, kind));
+        group.appendChild(card);
+      });
+      box.appendChild(group);
     });
+    if (draft.style === 'listener') box.appendChild(el('p', 'mp-muted',
+      'Сохранён прежний стиль. Выберите новый только если хотите изменить его.'));
   }
 
   function selectStyle(id, kind) {
     if (!state.draft) return;
-    if (kind === 'detail') {
-      state.draft.detail = state.draft.detail === 'brief' ? 'auto' : 'brief';
-    } else {
-      state.draft.style = id;
-      if (state.draft.detail === 'brief') state.draft.detail = 'auto';
-    }
+    state.draft[kind] = id;
     renderStyles();
     renderPrefsNote();
     markDirty();
+  }
+
+  const SETUP_LABELS = {
+    save_name: 'Сохранить имя', save_needs: 'Сохранить предпочтения',
+    style_done: 'Продолжить', request_google: 'Хочу подключить Google',
+    request_todoist: 'Хочу подключить Todoist', google_tasks: 'Предпочитаю Google Задачи',
+    finish: 'Завершить знакомство', skip: 'Позже / пропустить',
+  };
+
+  function renderSetup() {
+    const setup = state.setup;
+    if (!setup) return;
+    $('setup-card').hidden = false;
+    $('setup-message').textContent = setup.message;
+    const box = $('setup-actions');
+    box.textContent = '';
+    const isText = ['name', 'needs'].includes(setup.step);
+    let input = null;
+    if (isText) {
+      input = el('input', 'mp-input');
+      input.type = 'text';
+      input.maxLength = setup.step === 'name' ? 80 : 400;
+      input.placeholder = setup.step === 'name' ? 'Как к тебе обращаться?' : 'Чем тебе помочь?';
+      input.setAttribute('aria-label', input.placeholder);
+      box.appendChild(input);
+    }
+    if (setup.step === 'style') box.appendChild(el('p', 'mp-muted',
+      'Выбери настройки в карточке ниже и сохрани их или пропусти этот шаг.'));
+    if (['google','todoist','ready'].includes(setup.step)) {
+      box.appendChild(el('p','mp-muted', 'Авторизация пока недоступна в этой версии. '
+        + 'Выбор сервиса сохраняет пожелание, но не подключает аккаунт.'));
+    }
+    setup.actions.forEach(action => {
+      const btn = el('button', 'btn btn-ghost', SETUP_LABELS[action] || action);
+      btn.type = 'button';
+      btn.disabled = state.setupBusy;
+      btn.addEventListener('click', async () => {
+        if (state.setupBusy) return;
+        if (action === 'style_done' && state.dirty) {
+          message('setup-error', 'Сначала сохрани настройки общения или пропусти шаг.', true);
+          return;
+        }
+        const payload = {expected_version: setup.version, action};
+        if (action === 'save_name' || action === 'save_needs') payload.value = input.value;
+        state.setupBusy = true;
+        box.querySelectorAll('button').forEach(b => b.disabled = true);
+        try {
+          const res = await call('POST', '/setup', payload);
+          if (!res.ok) {
+            message('setup-error', errorText(res.data), true);
+            if (res.status === 409) {
+              const fresh = await call('GET', '/setup');
+              if (fresh.ok) state.setup = fresh.data;
+            }
+            return;
+          }
+          state.setup = res.data;
+          message('setup-error', '');
+        } finally {
+          state.setupBusy = false;
+          renderSetup();
+        }
+      });
+      box.appendChild(btn);
+    });
+    if (setup.step === 'ready') {
+      box.appendChild(el('p','mp-muted', 'Предпочтение Google: ' +
+        (setup.google_choice === 'requested' ? 'подключить позже' : 'пропущено') +
+        '; задачи: ' + ({todoist:'Todoist',google_tasks:'Google Задачи',none:'не выбран'}[setup.task_service] || 'не выбран')));
+    }
   }
 
   function renderPrefsNote() {
@@ -170,6 +228,7 @@
     const draft = state.draft || {};
     state.dirty = draft.style !== saved.style
       || draft.detail !== saved.detail
+      || draft.emoji !== saved.emoji
       || (draft.custom || '') !== (saved.custom_style || '');
     $('dirty-note').hidden = !state.dirty;
     $('btn-preview').disabled = state.dirty || !state.prefs;
@@ -177,7 +236,7 @@
 
   function applyPrefs(prefs) {
     state.prefs = prefs;
-    state.draft = { style: prefs.style, detail: prefs.detail, custom: prefs.custom_style || '' };
+    state.draft = { style: prefs.style, detail: prefs.detail, emoji: prefs.emoji || 'high', custom: prefs.custom_style || '' };
     $('custom-style').value = state.draft.custom;
     renderStyles();
     renderPrefsNote();
@@ -232,7 +291,11 @@
       showError(errorText(prefs.data));
       return;
     }
+    const setup = await call('GET', '/setup');
+    if (!setup.ok) { showError(errorText(setup.data)); return; }
+    state.setup = setup.data;
     applyPrefs(prefs.data);
+    renderSetup();
 
     const user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
     $('user-line').textContent = user && user.first_name
@@ -282,22 +345,17 @@
     let payload;
     const unchanged = draft.style === state.prefs.style
       && draft.detail === state.prefs.detail
+      && draft.emoji === state.prefs.emoji
       && (draft.custom || '') === (state.prefs.custom_style || '');
     if (unchanged) {
       message('save-msg', 'Изменений нет.');
       return;
     }
-    const isEmpty = draft.style === 'friendly' && draft.detail === 'auto' && !draft.custom;
-    if (isEmpty) {
-      payload = { expected_version: state.prefs.version, reset_style: true };
-    } else {
-      payload = { expected_version: state.prefs.version };
-      if (draft.style !== state.prefs.style) payload.style = draft.style;
-      if (draft.detail !== state.prefs.detail) payload.detail = draft.detail;
-      if ((draft.custom || '') !== (state.prefs.custom_style || '')) {
-        payload.custom_style = draft.custom || '';
-      }
-    }
+    payload = { expected_version: state.prefs.version };
+    if (draft.style !== state.prefs.style) payload.style = draft.style;
+    if (draft.detail !== state.prefs.detail) payload.detail = draft.detail;
+    if (draft.emoji !== state.prefs.emoji) payload.emoji = draft.emoji;
+    if ((draft.custom || '') !== (state.prefs.custom_style || '')) payload.custom_style = draft.custom || '';
     const res = await call('PATCH', '/preferences', payload);
     if (!res.ok) {
       message('save-msg', errorText(res.data), true);
@@ -312,6 +370,12 @@
 
   async function resetStyle() {
     if (!state.prefs) return;
+    const confirmed = await new Promise(resolve => {
+      const prompt = 'Сбросить настройки: Собеседник, Авто, среднее количество эмодзи?';
+      if (tg && typeof tg.showConfirm === 'function') tg.showConfirm(prompt, resolve);
+      else resolve(window.confirm(prompt));
+    });
+    if (!confirmed) return;
     const res = await call('PATCH', '/preferences',
       { expected_version: state.prefs.version, reset_style: true });
     if (!res.ok) {
