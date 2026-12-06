@@ -1,430 +1,437 @@
-"""WSGI-приложение Mini App M1: /api/miniapp/v1 по контракту v0.1 + отдача web/.
+"""WSGI Mini App M1: /api/miniapp/v1 по контракту v0.1 + статика Mini App.
 
-Запуск: python3 server/app.py --port 8089 --db /tmp/agentnya.sqlite3
-Испытания: python3 tests/test_m1.py
+Режимы задаются явно:
+  --demo                 демонстрационные исполнитель, бюджет и доставка (помечены как демо)
+  рабочий режим          требует --executor-url и --budget-url; без них запуск отклоняется
 """
 from __future__ import annotations
 
 import hashlib
 import json
-import mimetypes
 import os
 import re
+import socket
 import sys
 import threading
 import time
 import traceback
 import uuid
-from urllib.parse import parse_qs
+from dataclasses import dataclass
+from typing import Any, Callable
+from urllib.parse import parse_qs, unquote, urlparse
+from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
+from socketserver import ThreadingMixIn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from core import (  # noqa: E402
-    App, ApiError, AuthError, BudgetUnavailable, Registry, Settings, Store,
-    build_prompt, iso, verify_init_data,
-)
+import core  # noqa: E402  — модуль рядом
 
 API_PREFIX = "/api/miniapp/v1"
-REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
-IDEM_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
-STYLES = {"friendly", "business", "mentor", "expert", "listener"}
-DETAILS = {"auto", "brief", "detailed"}
-MAX_BODY = 64 * 1024
-
 HERE = os.path.dirname(os.path.abspath(__file__))
-WEB_DIR = os.path.join(HERE, "..", "web")
-SITE_DIR = os.path.abspath(
+WEB_ROOT = os.path.realpath(os.path.join(HERE, "..", "web"))
+SITE_ROOT = os.path.realpath(
     os.environ.get("AGENTNYA_SITE_DIR", os.path.join(HERE, "..", "..", "..", "..", "sites", "agentnya"))
 )
+MAX_BODY = 64 * 1024
+ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{16,128}\Z")
+KEY_PATTERN = re.compile(r"[A-Za-z0-9_-]{16,128}\Z")
+
+# Точный allowlist статики: только публичные файлы Mini App и стили сайта.
+STATIC_FILES: dict[str, tuple[str, str, str]] = {
+    "/miniapp": (WEB_ROOT, "index.html", "text/html; charset=utf-8"),
+    "/miniapp/": (WEB_ROOT, "index.html", "text/html; charset=utf-8"),
+    "/miniapp/app.js": (WEB_ROOT, "app.js", "application/javascript; charset=utf-8"),
+    "/miniapp/miniapp.css": (WEB_ROOT, "miniapp.css", "text/css; charset=utf-8"),
+    "/assets/agentnya/apple.css": (SITE_ROOT, "apple.css", "text/css; charset=utf-8"),
+}
+
+SECURITY_HEADERS = [
+    ("Content-Security-Policy",
+     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+     "script-src 'self' https://telegram.org; connect-src 'self'; "
+     "frame-ancestors https://web.telegram.org https://*.telegram.org; base-uri 'none'; "
+     "form-action 'none'; object-src 'none'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    ("Cache-Control", "no-store"),
+    ("Permissions-Policy", "geolocation=(), camera=(), microphone=()"),
+]
 
 
-def prefs_payload(row) -> dict:
+class HttpError(Exception):
+    def __init__(self, code: str, message: str, status: int, retryable: bool = False):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+        self.retryable = retryable
+
+
+def bad(detail: str = "Проверьте параметры запроса") -> HttpError:
+    return HttpError("INVALID_INPUT", detail, 422)
+
+
+# --- строгая проверка полей ------------------------------------------------
+
+def _obj(body: Any, allowed: set[str]) -> dict[str, Any]:
+    if not isinstance(body, dict):
+        raise bad("Ожидается JSON-объект")
+    extra = set(body) - allowed
+    if extra:
+        # Имена полей не называем: клиенту хватает причины, схема не должна утекать.
+        raise bad("Запрос содержит неподдерживаемые поля")
+    return body
+
+
+def _int(value: Any, name: str, minimum: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise bad(f"{name}: ожидается целое число")
+    if value < minimum:
+        raise bad(f"{name}: значение меньше {minimum}")
+    return value
+
+
+def _str(value: Any, name: str, *, min_len: int = 1, max_len: int = 1000) -> str:
+    if not isinstance(value, str):
+        raise bad(f"{name}: ожидается строка")
+    if not (min_len <= len(value) <= max_len):
+        raise bad(f"{name}: длина от {min_len} до {max_len}")
+    return value
+
+
+def _one_of(value: Any, name: str, options: tuple[str, ...]) -> str:
+    if not isinstance(value, str) or value not in options:
+        raise bad(f"{name}: допустимые значения — {', '.join(options)}")
+    return value
+
+
+def parse_session(body: Any) -> tuple[str, str]:
+    data = _obj(body, {"init_data", "bot_hint"})
+    return (_str(data.get("init_data"), "init_data", max_len=16000),
+            _str(data.get("bot_hint"), "bot_hint", max_len=64))
+
+
+def parse_prefs_patch(body: Any) -> dict[str, Any]:
+    """Строгая семантика oneOf из контракта: reset_style XOR изменения полей."""
+    data = _obj(body, {"expected_version", "style", "detail", "custom_style", "reset_style"})
+    expected = _int(data.get("expected_version"), "expected_version")
+    reset = data.get("reset_style")
+    if reset is not None and reset is not True:
+        raise bad("reset_style: допускается только true")
+    changes = [key for key in ("style", "detail", "custom_style") if key in data]
+    if reset is True:
+        if changes:
+            raise bad("reset_style нельзя сочетать со style, detail или custom_style")
+        return {"expected_version": expected, "reset_style": True}
+    if not changes:
+        raise bad("Нужен хотя бы один параметр: style, detail, custom_style или reset_style")
+    out: dict[str, Any] = {"expected_version": expected}
+    if "style" in data:
+        out["style"] = _one_of(data["style"], "style", core.STYLES)
+    if "detail" in data:
+        out["detail"] = _one_of(data["detail"], "detail", core.DETAILS)
+    if "custom_style" in data:
+        out["custom_style"] = _str(data["custom_style"], "custom_style", min_len=0, max_len=1000)
+    return out
+
+
+def parse_preview(body: Any) -> dict[str, Any]:
+    data = _obj(body, {"action_id", "expected_preferences_version"})
     return {
-        "style": row["style"],
-        "detail": row["detail"],
-        "custom_style": row["custom_style"],
-        "version": int(row["version"]),
-        "applied_version": int(row["applied_version"]) if row["applied_version"] is not None else None,
-        "application_status": row["application_status"],
+        "action_id": _one_of(data.get("action_id"), "action_id", ("style_test",)),
+        "expected_preferences_version": _int(data.get("expected_preferences_version"),
+                                             "expected_preferences_version"),
     }
 
 
-def op_payload(row) -> dict:
-    return {
-        "operation_id": row["operation_id"],
-        "execution_status": row["execution_status"],
-        "delivery_status": row["delivery_status"],
-        "budget_status": row["budget_status"],
-        "error_code": row["error_code"],
-        "updated_at": iso(row["updated_at"]),
-    }
+def parse_execute(body: Any) -> dict[str, Any]:
+    data = _obj(body, {"plan_id", "confirmed"})
+    plan_id = _str(data.get("plan_id"), "plan_id", min_len=16, max_len=128)
+    if not ID_PATTERN.fullmatch(plan_id):
+        raise bad("plan_id: недопустимые символы")
+    if data.get("confirmed") is not True:
+        raise bad("confirmed: требуется явное подтверждение true")
+    return {"plan_id": plan_id}
 
 
-class MiniappApp:
-    def __init__(self, app: App):
-        self.app = app
+def parse_idempotency(header: str | None) -> str:
+    if header is None:
+        raise HttpError("INVALID_INPUT", "Нужен заголовок Idempotency-Key", 422)
+    if not KEY_PATTERN.fullmatch(header):
+        raise HttpError("INVALID_INPUT", "Idempotency-Key: 16–128 символов, буквы, цифры, - и _", 422)
+    return header
 
-    # --- инфраструктура ---
 
-    def __call__(self, environ, start_response):
-        request_id = self._request_id(environ)
+# --- приложение -------------------------------------------------------------
+
+@dataclass
+class RateLimiter:
+    limit: int = 120
+
+    def __post_init__(self) -> None:
+        self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def hit(self, key: str, now: float) -> None:
+        with self._lock:
+            hits = [t for t in self._hits.get(key, []) if now - t < 60]
+            if len(hits) >= self.limit:
+                self._hits[key] = hits
+                raise HttpError("RATE_LIMITED", "Слишком много запросов, попробуйте через минуту",
+                                429, retryable=True)
+            hits.append(now)
+            if len(self._hits) > 5000:
+                self._hits = {k: v for k, v in self._hits.items() if v and now - v[-1] < 60}
+            self._hits[key] = hits
+
+
+class MiniApp:
+    def __init__(self, service: core.Service, rate_limit: int = 120):
+        self.service = service
+        self.limiter = RateLimiter(rate_limit)
+
+    # WSGI
+    def __call__(self, environ: dict, start_response: Callable) -> list[bytes]:
+        request_id = uuid.uuid4().hex
+        method = (environ.get("REQUEST_METHOD") or "GET").upper()
+        raw_path = environ.get("PATH_INFO") or "/"
         try:
-            status, payload, headers = self._route(environ, request_id)
-        except ApiError as exc:
-            status, payload = exc.status, {
-                "code": exc.code, "message": exc.message,
-                "retryable": exc.code in {"BUDGET_EXHAUSTED", "BUDGET_UNAVAILABLE", "RATE_LIMITED",
-                                          "SERVICE_UNAVAILABLE", "INTERNAL_ERROR"},
-                "request_id": request_id,
-            }
-        except Exception:  # noqa: BLE001 — наружу только контрактная ошибка
+            if method not in ("GET", "HEAD", "POST", "PATCH", "DELETE"):
+                raise HttpError("INVALID_INPUT", "Метод не поддерживается", 405)
+            path = unquote(raw_path)
+            if path.startswith("/health"):
+                status, payload = 200, {"status": "ok", "service": "agentnya-miniapp",
+                                        "mode": "demo" if self.service.demo else "live"}
+                return self._json(start_response, status, payload, request_id, method)
+            if path in STATIC_FILES:
+                if method not in ("GET", "HEAD"):
+                    raise HttpError("INVALID_INPUT", "Метод не поддерживается", 405)
+                return self._static(start_response, path, request_id, method)
+            payload, status = self._api(environ, method, path, request_id)
+            return self._json(start_response, status, payload, request_id, method)
+        except HttpError as exc:
+            return self._json(start_response, exc.status,
+                              {"code": exc.code, "message": exc.message,
+                               "retryable": exc.retryable, "request_id": request_id},
+                              request_id, method)
+        except core.ApiError as exc:
+            return self._json(start_response, exc.status,
+                              {"code": exc.code, "message": exc.message[:240],
+                               "retryable": exc.code in core.RETRYABLE, "request_id": request_id},
+                              request_id, method)
+        except Exception:  # noqa: BLE001 — наружу только нейтральная ошибка
             traceback.print_exc()
-            status, payload = 500, {"code": "INTERNAL_ERROR", "message": "Внутренняя ошибка",
-                                    "retryable": True, "request_id": request_id}
-        if isinstance(payload, bytes):
-            hdrs = list(headers) + [("Content-Length", str(len(payload))), ("X-Request-Id", request_id)]
-            start_response(f"{status} {self._reason(status)}", hdrs)
-            return [payload]
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        hdrs = [("Content-Type", "application/json; charset=utf-8"),
-                ("Content-Length", str(len(body))),
-                ("Cache-Control", "no-store"),
-                ("X-Request-Id", request_id)]
-        start_response(f"{status} {self._reason(status)}", hdrs)
-        return [body]
+            return self._json(start_response, 500,
+                              {"code": "INTERNAL_ERROR", "message": "Внутренняя ошибка сервиса",
+                               "retryable": True, "request_id": request_id},
+                              request_id, method)
+
+    # --- маршруты ------------------------------------------------------
+
+    def _api(self, environ: dict, method: str, path: str, request_id: str) -> tuple[dict, int]:
+        if not path.startswith(API_PREFIX):
+            raise HttpError("NOT_FOUND", "Страница не найдена", 404)
+        route = path[len(API_PREFIX):].rstrip("/") or "/"
+        service = self.service
+
+        if route == "/session" and method == "POST":
+            body = self._body(environ)
+            init_data, bot_hint = parse_session(body)
+            self.limiter.hit("session:" + self._client(environ), time.time())
+            return service.open_session(init_data, bot_hint), 200
+
+        allowed = {
+            "/session": {"POST"},
+            "/me": {"GET"},
+            "/preferences": {"GET", "PATCH"},
+            "/actions/preview": {"POST"},
+            "/actions/execute": {"POST"},
+        }
+        is_operation = route.startswith("/actions/") and len(route) > len("/actions/")
+        if route in allowed:
+            if method not in allowed[route]:
+                raise HttpError("METHOD_NOT_ALLOWED", "Метод не поддерживается", 405)
+        elif not is_operation:
+            raise HttpError("NOT_FOUND", "Страница не найдена", 404)
+        ctx = service.context(self._bearer(environ))
+        self.limiter.hit("api:" + ctx.telegram_id, time.time())
+
+        if route == "/me" and method == "GET":
+            return service.me(ctx), 200
+        if route == "/preferences" and method == "GET":
+            return service.preferences(ctx), 200
+        if route == "/preferences" and method == "PATCH":
+            body = self._body(environ)
+            return service.update_preferences(ctx, parse_prefs_patch(body)), 200
+        if route == "/actions/preview" and method == "POST":
+            body = self._body(environ)
+            return service.preview(ctx, parse_preview(body)), 200
+        if route == "/actions/execute" and method == "POST":
+            body = self._body(environ)
+            payload = parse_execute(body)
+            key = parse_idempotency(environ.get("HTTP_IDEMPOTENCY_KEY"))
+            view = service.execute(ctx, payload, key)
+            return view, 202
+        if route.startswith("/actions/") and len(route) > len("/actions/"):
+            op_id = route[len("/actions/"):]
+            if method != "GET":
+                raise HttpError("INVALID_INPUT", "Метод не поддерживается", 405)
+            if not ID_PATTERN.fullmatch(op_id):
+                raise bad("operation_id: недопустимый формат")
+            return service.operation(ctx, op_id), 200
+        raise HttpError("NOT_FOUND", "Страница не найдена", 404)
 
     @staticmethod
-    def _reason(status: int) -> str:
-        return {200: "OK", 202: "Accepted", 400: "Bad Request", 401: "Unauthorized",
-                403: "Forbidden", 404: "Not Found", 409: "Conflict", 410: "Gone",
-                422: "Unprocessable Entity", 429: "Too Many Requests", 500: "Internal Server Error",
-                503: "Service Unavailable"}.get(status, "OK")
+    def _client(environ: dict) -> str:
+        return str(environ.get("REMOTE_ADDR") or "unknown")
 
-    def _request_id(self, environ) -> str:
-        given = environ.get("HTTP_X_REQUEST_ID", "")
-        return given if REQUEST_ID_RE.match(given or "") else uuid.uuid4().hex
+    @staticmethod
+    def _bearer(environ: dict) -> str:
+        header = environ.get("HTTP_AUTHORIZATION") or ""
+        if not header.lower().startswith("bearer "):
+            raise core.AuthError("AUTH_INVALID", "Нужен вход через Telegram")
+        return header[7:].strip()
 
-    def _read_json(self, environ, allowed: set[str]) -> dict:
+    def _body(self, environ: dict) -> Any:
+        ctype = (environ.get("CONTENT_TYPE") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            raise HttpError("INVALID_INPUT", "Ожидается Content-Type: application/json", 400)
         try:
             length = int(environ.get("CONTENT_LENGTH") or 0)
         except ValueError:
-            raise ApiError("INVALID_INPUT", "Некорректная длина запроса")
+            raise HttpError("INVALID_INPUT", "Некорректная длина тела", 400)
         if length > MAX_BODY:
-            raise ApiError("INVALID_INPUT", "Слишком большой запрос")
+            raise HttpError("INVALID_INPUT", "Слишком большое тело запроса", 413)
         raw = environ["wsgi.input"].read(length) if length else b""
         if not raw:
-            raise ApiError("INVALID_INPUT", "Пустое тело запроса")
+            raise HttpError("INVALID_INPUT", "Пустое тело запроса", 400)
         try:
-            body = json.loads(raw.decode("utf-8"))
+            return json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
-            raise ApiError("INVALID_INPUT", "Тело запроса должно быть JSON")
-        if not isinstance(body, dict):
-            raise ApiError("INVALID_INPUT", "Тело запроса должно быть объектом")
-        extra = set(body) - allowed
-        if extra:
-            raise ApiError("INVALID_INPUT", f"Лишние поля: {', '.join(sorted(extra))}")
-        return body
+            raise HttpError("INVALID_INPUT", "Тело не является корректным JSON", 400)
 
-    def _auth(self, environ):
-        header = environ.get("HTTP_AUTHORIZATION", "")
-        token = header[7:].strip() if header.lower().startswith("bearer ") else ""
-        row = self.app.store.session(token)
-        if not row:
-            raise AuthError("AUTH_INVALID", "Сессия недействительна, откройте приложение заново")
-        return row
+    # --- ответы --------------------------------------------------------
 
-    def _tenant(self, tenant_id: str):
-        return self.app.tenant(tenant_id)
-
-    # --- маршруты ---
-
-    def _route(self, environ, request_id):
-        path = environ.get("PATH_INFO", "")
-        method = environ.get("REQUEST_METHOD", "GET").upper()
-        if path.startswith(API_PREFIX):
-            sub = path[len(API_PREFIX):] or "/"
-            handler = self._api_route(method, sub)
-            if handler:
-                return handler(environ, request_id)
-            raise ApiError("NOT_FOUND", "Такого метода нет")
-        return self._static(path, method)
-
-    def _api_route(self, method, sub):
-        table = {
-            ("POST", "/session"): self.h_session,
-            ("GET", "/me"): self.h_me,
-            ("GET", "/preferences"): self.h_get_prefs,
-            ("PATCH", "/preferences"): self.h_patch_prefs,
-            ("POST", "/actions/preview"): self.h_preview,
-            ("POST", "/actions/execute"): self.h_execute,
-        }
-        if (method, sub) in table:
-            return table[(method, sub)]
-        if method == "GET" and sub.startswith("/actions/"):
-            return lambda env, rid: self.h_operation(env, rid, sub[len("/actions/"):])
-        return None
-
-    def h_session(self, environ, request_id):
-        body = self._read_json(environ, {"init_data", "bot_hint"})
-        bot_hint = body.get("bot_hint")
-        init_data = body.get("init_data")
-        if not isinstance(bot_hint, str) or not isinstance(init_data, str):
-            raise ApiError("INVALID_INPUT", "Нужны init_data и bot_hint")
-        self.app.check_rate("session:" + (environ.get("REMOTE_ADDR") or "-"))
-
-        token = self.app.registry.bot_token(bot_hint)
-        if not token:
-            raise AuthError("AUTH_INVALID", "Не удалось проверить данные Telegram")
-        claims = verify_init_data(init_data, token, now=self.app.clock(),
-                                  max_age=self.app.settings.init_data_max_age)
-        user = self.app.registry.user(claims["telegram_id"])
-        if not user:
-            raise ApiError("FORBIDDEN", "Учётная запись не подключена к Агентне")
-        if self.app.store.seen_nonce(init_data):
-            raise AuthError("AUTH_REPLAY", "Данные Telegram уже использованы, откройте приложение заново")
-
-        self.app.store.upsert_user(user)
-        access = self.app.store.create_session(user.telegram_id, user.tenant, self.app.settings.session_ttl)
-        return 200, {"access_token": access, "token_type": "Bearer",
-                     "expires_in": self.app.settings.session_ttl}, []
-
-    def h_me(self, environ, request_id):
-        sess = self._auth(environ)
-        tenant = self._tenant(sess["tenant"])
-        action_ok = "style_test" in tenant.actions
-        available = action_ok and self.app.store.budget_used(tenant.id) < tenant.budget_tokens
-        user = self.app.store.user(sess["telegram_id"])
-        return 200, {
-            "agent_name": (user["agent_name"] if user else tenant.agent_name),
-            "capabilities": {"preferences": True, "style_test": action_ok},
-            "service_status": "available" if available else ("degraded" if action_ok else "unavailable"),
-        }, []
-
-    def h_get_prefs(self, environ, request_id):
-        sess = self._auth(environ)
-        return 200, prefs_payload(self.app.store.prefs(sess["telegram_id"])), []
-
-    def h_patch_prefs(self, environ, request_id):
-        sess = self._auth(environ)
-        body = self._read_json(environ, {"style", "detail", "custom_style", "expected_version",
-                                         "reset_style"})
-        expected = body.get("expected_version")
-        if not isinstance(expected, int) or isinstance(expected, bool):
-            raise ApiError("INVALID_INPUT", "Нужно целое expected_version")
-        if "style" in body and body["style"] not in STYLES:
-            raise ApiError("INVALID_INPUT", "Неизвестный стиль")
-        if "detail" in body and body["detail"] not in DETAILS:
-            raise ApiError("INVALID_INPUT", "Неизвестная детализация")
-        if "custom_style" in body and (not isinstance(body["custom_style"], str)
-                                       or len(body["custom_style"]) > 200):
-            raise ApiError("INVALID_INPUT", "Пожелания к стилю — строка до 200 знаков")
-        if "reset_style" in body and not isinstance(body["reset_style"], bool):
-            raise ApiError("INVALID_INPUT", "reset_style — булево значение")
-        row = self.app.store.patch_prefs(sess["telegram_id"], expected, body)
-        return 200, prefs_payload(row), []
-
-    def h_preview(self, environ, request_id):
-        sess = self._auth(environ)
-        body = self._read_json(environ, {"action_id", "expected_preferences_version"})
-        action_id = body.get("action_id")
-        expected = body.get("expected_preferences_version")
-        if action_id != "style_test":
-            raise ApiError("INVALID_INPUT", "Такого действия нет в этой версии приложения")
-        if not isinstance(expected, int) or isinstance(expected, bool):
-            raise ApiError("INVALID_INPUT", "Нужно целое expected_preferences_version")
-
-        tenant = self._tenant(sess["tenant"])
-        if action_id not in tenant.actions:
-            raise ApiError("ACTION_NOT_AVAILABLE", "Действие недоступно для вашего аккаунта")
-        prefs = self.app.store.prefs(sess["telegram_id"])
-        if int(prefs["version"]) != expected:
-            raise ApiError("VERSION_CONFLICT", "Настройки изменились, обновите предпросмотр")
-
-        prompt = build_prompt(prefs["style"], prefs["detail"], prefs["custom_style"])
-        plan = self.app.store.create_plan(
-            sess["telegram_id"], tenant.id, prefs["version"], action_id, prompt,
-            ttl=self.app.settings.plan_ttl,
-        )
-        used, limit = self.app.store.budget_used(tenant.id), tenant.budget_tokens
-        return 200, {
-            "plan_id": plan["plan_id"],
-            "expires_at": iso(plan["expires_at"]),
-            "preferences_version": plan["preferences_version"],
-            "action_id": action_id,
-            "prompt": prompt,
-            "requirements": [
-                "Проверьте текст запроса перед подтверждением",
-                "Бюджет демонстрации: один тестовый запрос на подтверждение",
-            ],
-            "consequences": [
-                f"Агент «{tenant.agent_name}» выполнит запрос и пришлёт ответ в этот чат",
-                f"Списывается до {self.app.settings.reserve_tokens} токенов "
-                f"(осталось {max(limit - used, 0)} из {limit})",
-            ],
-            "may_consume_budget": True,
-            "requires_confirmation": True,
-        }, []
-
-    def h_execute(self, environ, request_id):
-        sess = self._auth(environ)
-        idem = environ.get("HTTP_IDEMPOTENCY_KEY", "")
-        if not IDEM_RE.match(idem or ""):
-            raise ApiError("INVALID_INPUT", "Нужен заголовок Idempotency-Key (16–128 символов)")
-        body = self._read_json(environ, {"plan_id", "confirmed"})
-        plan_id = body.get("plan_id")
-        confirmed = body.get("confirmed")
-        if not isinstance(plan_id, str) or not plan_id:
-            raise ApiError("INVALID_INPUT", "Нужен plan_id")
-        if confirmed is not True:
-            raise ApiError("INVALID_INPUT", "Запрос не подтверждён")
-
-        store = self.app.store
-        payload_hash = hashlib.sha256(f"{plan_id}:{confirmed}".encode()).hexdigest()
-        existing = store.operation_by_idem(sess["telegram_id"], idem)
-        if existing:
-            if existing["payload_hash"] != payload_hash:
-                raise ApiError("IDEMPOTENCY_CONFLICT", "Ключ идемпотентности уже использован")
-            return 202, op_payload(existing), []
-        by_plan = store.operation_by_plan(sess["telegram_id"], plan_id)
-        if by_plan:
-            return 202, op_payload(by_plan), []
-
-        plan = store.plan(plan_id)
-        if not plan or plan["telegram_id"] != sess["telegram_id"]:
-            raise ApiError("NOT_FOUND", "Запрос не найден")
-        if plan["consumed"] or plan["expires_at"] <= self.app.clock():
-            raise ApiError("PLAN_EXPIRED", "Предпросмотр устарел, обновите его")
-
-        tenant = self._tenant(sess["tenant"])
-        if plan["tenant"] != tenant.id:
-            raise ApiError("NOT_FOUND", "Запрос не найден")
-        prefs = store.prefs(sess["telegram_id"])
-        if int(prefs["version"]) != int(plan["preferences_version"]):
-            raise ApiError("VERSION_CONFLICT", "Настройки изменились после предпросмотра")
-        if plan["action_id"] not in tenant.actions:
-            raise ApiError("ACTION_NOT_AVAILABLE", "Действие недоступно для вашего аккаунта")
-
+    def _static(self, start_response: Callable, path: str, request_id: str, method: str) -> list[bytes]:
+        root, rel, ctype = STATIC_FILES[path]
+        target = os.path.realpath(os.path.join(root, rel))
+        if not target.startswith(root + os.sep) and target != root:
+            raise HttpError("NOT_FOUND", "Страница не найдена", 404)
         try:
-            op, created = store.create_operation(sess["telegram_id"], tenant.id, plan_id, idem,
-                                                 payload_hash)
-        except BudgetUnavailable:
-            raise
-        if not created:
-            return 202, op_payload(op), []
+            with open(target, "rb") as fh:
+                data = fh.read()
+        except OSError:
+            raise HttpError("NOT_FOUND", "Страница не найдена", 404)
+        headers = [("Content-Type", ctype), ("Content-Length", str(len(data)))]
+        for name, value in SECURITY_HEADERS:
+            headers.append((name, value))
+        headers.append(("X-Request-Id", request_id))
+        start_response("200 OK", headers)
+        return [b""] if method == "HEAD" else [data]
 
-        try:
-            store.budget_reserve(tenant.id, tenant.budget_tokens, op["operation_id"],
-                                 self.app.settings.reserve_tokens)
-        except ApiError:
-            with store.lock:
-                store.conn.execute("DELETE FROM operations WHERE operation_id=?", (op["operation_id"],))
-            raise
-
-        store.consume_plan(plan_id)
-        op = store.operation(op["operation_id"], sess["telegram_id"])
-        worker = threading.Thread(target=self._run_operation, args=(op["operation_id"],), daemon=True)
-        self.app.workers.append(worker)
-        worker.start()
-        return 202, op_payload(op), []
-
-    def h_operation(self, environ, request_id, op_id):
-        sess = self._auth(environ)
-        if not re.match(r"^[A-Za-z0-9_-]{1,128}$", op_id or ""):
-            raise ApiError("INVALID_INPUT", "Некорректный идентификатор")
-        row = self.app.store.operation(op_id, sess["telegram_id"])
-        if not row:
-            raise ApiError("NOT_FOUND", "Операция не найдена")
-        return 200, op_payload(row), []
-
-    # --- фоновая работа ---
-
-    def _run_operation(self, operation_id: str) -> None:
-        store = self.app.store
-        op = store.conn.execute("SELECT * FROM operations WHERE operation_id=?",
-                                (operation_id,)).fetchone()
-        if not op:
-            return
-        plan = store.plan(op["plan_id"])
-        prefs = store.prefs(op["telegram_id"])
-        store.update_operation(operation_id, execution_status="running")
-        try:
-            text, tokens = self.app.executor.run(plan["prompt"], prefs["style"])
-        except Exception:  # noqa: BLE001
-            store.budget_release(op["tenant"], operation_id, self.app.settings.reserve_tokens)
-            store.update_operation(operation_id, execution_status="failed",
-                                   delivery_status="not_started", error_code="EXECUTOR_FAILED")
-            return
-
-        store.update_operation(operation_id, execution_status="succeeded",
-                               delivery_status="pending", reply_text=text, tokens=tokens)
-        user = store.user(op["telegram_id"])
-        chat_id = int(user["chat_id"]) if user else 0
-        try:
-            status = self.app.delivery.send(chat_id, text)
-        except Exception:  # noqa: BLE001 — таймаут доставки: не повторяем
-            status = "unknown"
-        store.budget_settle(op["tenant"], operation_id, self.app.settings.reserve_tokens, tokens)
-        store.update_operation(operation_id, delivery_status=status)
-
-    # --- статика ---
-
-    def _static(self, path, method):
-        if method not in ("GET", "HEAD"):
-            raise ApiError("NOT_FOUND", "Такого метода нет")
-        if path in ("/", "/miniapp", "/miniapp/"):
-            path = "/miniapp/index.html"
-        if path.startswith("/miniapp/"):
-            base, rel = WEB_DIR, path[len("/miniapp/"):]
-        elif path.startswith("/assets/agentnya/"):
-            # только публичные ассеты сайта: одна разрешённая папка
-            base, rel = SITE_DIR, path[len("/assets/agentnya/"):]
-        else:
-            raise ApiError("NOT_FOUND", "Страница не найдена")
-        full = os.path.abspath(os.path.join(base, rel))
-        if not full.startswith(os.path.abspath(base) + os.sep) or not os.path.isfile(full):
-            raise ApiError("NOT_FOUND", "Страница не найдена")
-        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
-        with open(full, "rb") as fh:
-            data = fh.read()
-        return 200, data, [("Content-Type", ctype)]
+    def _json(self, start_response: Callable, status: int, payload: dict,
+              request_id: str, method: str) -> list[bytes]:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = [("Content-Type", "application/json; charset=utf-8"),
+                   ("Content-Length", str(len(body))),
+                   ("X-Request-Id", request_id)]
+        headers.extend(SECURITY_HEADERS)
+        start_response(f"{status} {_reason(status)}", headers)
+        return [b""] if method == "HEAD" else [body]
 
 
-def make_server(host="127.0.0.1", port=0, db_path=":memory:", registry=None,
-                executor=None, delivery=None, settings=None, quiet=True):
-    from socketserver import ThreadingMixIn
-    from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server as wsgi_make_server
-
-    class Threaded(ThreadingMixIn, WSGIServer):
-        daemon_threads = True
-
-    class QuietHandler(WSGIRequestHandler):
-        def log_message(self, fmt, *args):  # noqa: A003 — без доступа в журнал каждый запрос
-            if not quiet:
-                super().log_message(fmt, *args)
-
-    reg = registry or Registry.load()
-    store = Store(db_path)
-    app = App(reg, store, executor=executor, delivery=delivery, settings=settings)
-    handler = MiniappApp(app)
-    srv = wsgi_make_server(host, port, handler, server_class=Threaded, handler_class=QuietHandler)
-    srv.agentnya = app  # type: ignore[attr-defined]
-    return srv
+def _reason(status: int) -> str:
+    return {
+        200: "OK", 202: "Accepted", 400: "Bad Request", 401: "Unauthorized",
+        403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 409: "Conflict",
+        410: "Gone", 413: "Payload Too Large", 422: "Unprocessable Entity",
+        429: "Too Many Requests", 500: "Internal Server Error", 503: "Service Unavailable",
+    }.get(status, "Error")
 
 
-def main(argv=None) -> int:
+# --- сборка и запуск --------------------------------------------------------
+
+class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+    request_queue_size = 64
+
+
+class QuietHandler(WSGIRequestHandler):
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 — подпись stdlib
+        # В журнал только серверные сбои: успешные запросы не засоряют протокол испытаний.
+        if len(args) >= 2 and str(args[1]).startswith("5"):
+            sys.stderr.write("%s - %s\n" % (self.address_string(), format % args))
+
+
+def build_service(registry: core.Registry, store: core.Store, *, demo: bool,
+                  budget: core.BudgetGateway | None = None,
+                  executor: core.Executor | None = None,
+                  delivery: core.Delivery | None = None,
+                  hooks: dict[str, Callable[[str], None]] | None = None,
+                  workers: int = 2, rate_limit: int = 120,
+                  clock: Callable[[], float] = time.time) -> core.Service:
+    if demo:
+        budget = budget or core.DemoBudget(store, registry, clock)
+        executor = executor or core.DemoExecutor()
+        delivery = delivery or core.DemoDelivery()
+    elif executor is None or budget is None or delivery is None:
+        # Fail-closed: в рабочем режиме заглушки не подставляются.
+        raise SystemExit("Сервис: рабочий режим требует настроенных исполнителя, бюджета и доставки")
+    return core.Service(registry, store, budget=budget, executor=executor, delivery=delivery,
+                        demo=demo, workers=workers, rate_limit=rate_limit, hooks=hooks, clock=clock)
+
+
+def make_app(service: core.Service, rate_limit: int = 120) -> MiniApp:
+    return MiniApp(service, rate_limit)
+
+
+def serve(service: core.Service, host: str, port: int) -> None:
+    app = make_app(service, service.rate_limit)
+    httpd = make_server(host, port, app, server_class=ThreadingWSGIServer, handler_class=QuietHandler)
+    httpd.timeout = 30
+    service.start()
+    mode = "ДЕМО (заглушки, ничего реально не отправляется)" if service.demo else "рабочий режим"
+    print(f"Агентня Mini App: http://{host}:{port}/miniapp/  ({mode}); API {API_PREFIX}")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+        service.stop()
+
+
+def main(argv: list[str] | None = None) -> int:
     import argparse
 
-    parser = argparse.ArgumentParser(description="Агентня Mini App M1")
-    parser.add_argument("--host", default=os.environ.get("AGENTNYA_HOST", "127.0.0.1"))
-    parser.add_argument("--port", type=int, default=int(os.environ.get("AGENTNYA_PORT", "8089")))
-    parser.add_argument("--db", default=os.environ.get("AGENTNYA_DB", "/opt/data/agentnya/miniapp.sqlite3"))
+    parser = argparse.ArgumentParser(description="Mini App Агентни — M1")
+    parser.add_argument("--registry", required=True, help="файл реестра тенантов, ботов и пользователей")
+    parser.add_argument("--db", required=True, help="файл SQLite (не :memory:)")
+    parser.add_argument("--demo", action="store_true", help="демо-режим: заглушки вместо агента и Telegram")
+    parser.add_argument("--executor-url", help="адрес исполнителя агента (рабочий режим)")
+    parser.add_argument("--executor-token-env", default="AGENTNYA_EXECUTOR_TOKEN")
+    parser.add_argument("--budget-url", help="адрес шлюза учёта бюджета (рабочий режим)")
+    parser.add_argument("--budget-token-env", default="AGENTNYA_BUDGET_TOKEN")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8123)
+    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--rate-limit", type=int, default=120)
     args = parser.parse_args(argv)
-    os.makedirs(os.path.dirname(os.path.abspath(args.db)), exist_ok=True)
-    srv = make_server(args.host, args.port, args.db)
-    print(f"Агентня Mini App: http://{args.host}:{srv.server_port}/miniapp/  (API {API_PREFIX})")
+
+    registry = core.Registry.load(args.registry)
+    store = core.Store(args.db)
+    service = build_service(
+        registry, store, demo=args.demo,
+        budget=None if args.demo else core.HttpBudget(args.budget_url, args.budget_token_env)
+        if args.budget_url else None,
+        executor=None if args.demo else core.HttpExecutor(args.executor_url, args.executor_token_env)
+        if args.executor_url else None,
+        delivery=None if args.demo else core.TelegramDelivery(registry),
+        workers=args.workers, rate_limit=args.rate_limit,
+    )
     try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
+        serve(service, args.host, args.port)
+    finally:
         pass
     return 0
 

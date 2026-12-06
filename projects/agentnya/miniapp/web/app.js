@@ -4,16 +4,33 @@
 
   const API = '/api/miniapp/v1';
   const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
-  const state = { token: null, prefs: null, me: null, draft: null, plan: null, opId: null, timer: null };
+  const state = {
+    token: null, demo: false, prefs: null, me: null,
+    draft: null, dirty: false, plan: null, idem: null,
+    opId: null, timer: null, polling: false,
+  };
 
+  // Шесть стилей каталога сайта: пять тонов и «Краткий» (detail=brief).
   const STYLES = [
-    ['friendly', 'Дружелюбный', 'Тёплый тон, простые слова, без канцелярита'],
-    ['business', 'Деловой', 'Коротко, по делу, с выводами и сроками'],
-    ['mentor', 'Наставник', 'Объясняет шаг за шагом, подсказывает как сделать'],
-    ['expert', 'Эксперт', 'Термины и цифры, ссылки на нормативы'],
-    ['listener', 'Слушатель', 'Сначала уточняющие вопросы, потом ответ'],
+    ['friendly', 'style', 'Дружелюбный',
+      'Тёплое, естественное общение. Поддержка и понятные ответы без лишней официальности.',
+      '«Привет! Сделаю. Вот что важно учесть…»'],
+    ['business', 'style', 'Деловой',
+      'Профессионально и по делу: результат, решение, следующий шаг. Подходит для работы и переговоров.',
+      '«Итог: срок 12 декабря, риск — один подрядчик. Дальше: согласовать смету.»'],
+    ['brief', 'detail', 'Краткий',
+      'Минимум слов, максимум пользы. Только важная информация и необходимые действия.',
+      '«Готово: 3 экрана, срок 12 декабря.»'],
+    ['mentor', 'style', 'Наставник',
+      'Объясняет сложное простыми словами, помогает разобраться и освоить новое.',
+      '«Сначала разберёмся, зачем это нужно, потом — как сделать по шагам.»'],
+    ['expert', 'style', 'Эксперт',
+      'Глубокий анализ, точные формулировки, аргументы и технические детали.',
+      '«Шаг пикселя 2,5 мм даёт 3840 пикселей по ширине; ограничение — контроллер.»'],
+    ['listener', 'style', 'Собеседник',
+      'Внимательно слушает, задаёт уместные вопросы и помогает сформулировать мысли, не навязывая советы.',
+      '«Правильно понял, что вопрос про сроки? Уточните, какой объект.»'],
   ];
-  const DETAILS = [['auto', 'Авто'], ['brief', 'Кратко'], ['detailed', 'Подробно']];
   const CODES = {
     AUTH_INVALID: 'Вход не подтверждён. Откройте приложение из чата с ботом.',
     AUTH_EXPIRED: 'Данные входа устарели — закройте и откройте приложение заново.',
@@ -24,280 +41,406 @@
     IDEMPOTENCY_CONFLICT: 'Повтор с другими данными. Обновите предпросмотр.',
     PLAN_EXPIRED: 'Предпросмотр устарел (5 минут). Сделайте новый.',
     INVALID_INPUT: 'Проверьте поля формы.',
-    BUDGET_EXHAUSTED: 'Бюджет демонстрации исчерпан. Напишите администратору.',
+    BUDGET_EXHAUSTED: 'Бюджет агента исчерпан. Напишите администратору.',
     BUDGET_UNAVAILABLE: 'Учёт бюджета недоступен, попробуйте позже.',
     RATE_LIMITED: 'Слишком много запросов, подождите минуту.',
     ACTION_NOT_AVAILABLE: 'Действие недоступно для вашего аккаунта.',
     SERVICE_UNAVAILABLE: 'Сервис временно недоступен.',
+    INTERNAL_ERROR: 'Внутренняя ошибка сервиса, попробуйте позже.',
+    NETWORK: 'Нет связи с сервисом.',
+  };
+  const EXEC_TEXT = { accepted: 'принят', running: 'выполняется', succeeded: 'готов', failed: 'ошибка' };
+  const DELIVERY_TEXT = {
+    not_started: 'не начиналась', pending: 'в очереди', sent: 'доставлено',
+    failed: 'не доставлено', unknown: 'результат неизвестен — проверьте чат',
   };
 
   const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = String(text);
+    return node;
+  };
 
-  function textError(err) {
+  function errorText(err) {
     if (err && err.code && CODES[err.code]) return CODES[err.code];
     return (err && err.message) || 'Что-то пошло не так';
   }
 
-  async function api(path, opts) {
-    const o = opts || {};
-    const headers = { 'Content-Type': 'application/json' };
-    if (state.token) headers.Authorization = 'Bearer ' + state.token;
-    if (o.idem) headers['Idempotency-Key'] = o.idem;
-    const res = await fetch(API + path, {
-      method: o.method || 'GET',
-      headers,
-      body: o.body ? JSON.stringify(o.body) : undefined,
-      cache: 'no-store',
-    });
-    let data = {};
-    try { data = await res.json(); } catch (e) { data = { code: 'INTERNAL_ERROR', message: 'Сервер не ответил' }; }
-    if (!res.ok) {
-      const err = new Error(data.message || 'Ошибка');
-      err.code = data.code;
-      err.status = res.status;
-      err.retryable = data.retryable;
-      throw err;
+  async function call(method, path, body, headers) {
+    const opts = { method, headers: Object.assign({}, headers || {}) };
+    if (state.token) opts.headers.Authorization = 'Bearer ' + state.token;
+    if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
     }
-    return data;
+    let resp;
+    try {
+      resp = await fetch(API + path, opts);
+    } catch (e) {
+      return { ok: false, status: 0, data: { code: 'NETWORK', message: 'Нет связи с сервисом' } };
+    }
+    let data = {};
+    try { data = await resp.json(); } catch (e) { data = {}; }
+    return { ok: resp.ok, status: resp.status, data };
   }
 
-  function showError(err) {
+  function showError(text) {
     $('screen-loading').hidden = true;
     $('screen-app').hidden = true;
     $('screen-error').hidden = false;
-    $('error-text').textContent = textError(err);
+    $('error-text').textContent = text;
+  }
+
+  function message(id, text, isError) {
+    const node = $(id);
+    if (!node) return;
+    node.textContent = text;
+    node.hidden = !text;
+    node.classList.toggle('mp-msg--error', !!isError);
+  }
+
+  function newIdemKey() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, '');
+    const bytes = new Uint8Array(16);
+    if (window.crypto) crypto.getRandomValues(bytes);
+    return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
   }
 
   function botHint() {
-    const fromUrl = new URLSearchParams(location.search).get('bot');
-    return fromUrl || 'agentnya_main';
+    return new URLSearchParams(location.search).get('bot') || 'agentnya_main';
   }
 
-  function userName() {
-    const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
-    if (!u) return '';
-    return [u.first_name, u.last_name].filter(Boolean).join(' ').slice(0, 80);
-  }
-
-  function showMsg(node, text, isError) {
-    node.hidden = false;
-    node.textContent = text;
-    node.className = 'mp-msg' + (isError ? ' mp-msg--err' : '');
-  }
-
-  // --- отрисовка ---
+  // --- выбор стиля --------------------------------------------------------
 
   function renderStyles() {
-    $('styles').innerHTML = STYLES.map(([id, name, desc]) =>
-      `<div class="mp-style" role="radio" tabindex="0" data-style="${id}" ` +
-      `aria-checked="${state.draft.style === id}">` +
-      `<span class="mp-style__dot"></span><span><span class="mp-style__name">${esc(name)}</span>` +
-      `<span class="mp-style__desc">${esc(desc)}</span></span></div>`).join('');
-    $('styles').querySelectorAll('[data-style]').forEach((node) => {
-      const pick = () => { state.draft.style = node.dataset.style; renderStyles(); };
-      node.addEventListener('click', pick);
-      node.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); } });
+    const box = $('styles');
+    box.textContent = '';
+    const draft = state.draft || {};
+    STYLES.forEach(([id, kind, name, desc, example]) => {
+      const active = kind === 'detail' ? draft.detail === id : draft.style === id;
+      const card = el('button', 'mp-style');
+      card.type = 'button';
+      card.setAttribute('role', 'radio');
+      card.setAttribute('aria-checked', active ? 'true' : 'false');
+      card.dataset.id = id;
+      card.dataset.kind = kind;
+      card.appendChild(el('span', 'mp-style__dot'));
+      const body = el('span', 'mp-style__body');
+      body.appendChild(el('span', 'mp-style__name', name));
+      body.appendChild(el('span', 'mp-style__desc', desc));
+      body.appendChild(el('span', 'mp-style__example', example));
+      card.appendChild(body);
+      card.addEventListener('click', () => selectStyle(id, kind));
+      box.appendChild(card);
     });
   }
 
-  function renderDetails() {
-    $('details').innerHTML = DETAILS.map(([id, label]) =>
-      `<button type="button" data-detail="${id}" aria-pressed="${state.draft.detail === id}">${esc(label)}</button>`).join('');
-    $('details').querySelectorAll('[data-detail]').forEach((btn) => {
-      btn.addEventListener('click', () => { state.draft.detail = btn.dataset.detail; renderDetails(); });
-    });
-  }
-
-  function renderPrefs() {
-    state.draft = {
-      style: state.prefs.style,
-      detail: state.prefs.detail,
-      custom_style: state.prefs.custom_style || '',
-    };
+  function selectStyle(id, kind) {
+    if (!state.draft) return;
+    if (kind === 'detail') {
+      state.draft.detail = state.draft.detail === 'brief' ? 'auto' : 'brief';
+    } else {
+      state.draft.style = id;
+      if (state.draft.detail === 'brief') state.draft.detail = 'auto';
+    }
     renderStyles();
-    renderDetails();
-    $('custom-style').value = state.draft.custom_style;
-    $('prefs-note').textContent = `Версия настроек: ${state.prefs.version} · ${state.prefs.application_status === 'applied' ? 'применено' : state.prefs.application_status}`;
+    renderPrefsNote();
+    markDirty();
   }
 
-  function renderMe() {
-    $('agent-name').textContent = state.me.agent_name;
-    const status = state.me.service_status;
-    $('status-text').textContent = status === 'available' ? 'готов' : (status === 'degraded' ? 'ограничен' : 'недоступен');
-    $('status-pill').style.opacity = status === 'available' ? '1' : '.7';
-    const name = userName();
-    $('user-line').textContent = name ? `${name} · агент ${state.me.agent_name}` : `агент ${state.me.agent_name}`;
-    const canTest = state.me.capabilities && state.me.capabilities.style_test;
-    $('btn-preview').disabled = !canTest;
+  function renderPrefsNote() {
+    const prefs = state.prefs;
+    const draft = state.draft;
+    if (!prefs || !draft) return;
+    const details = { auto: 'детализация авто', brief: 'кратко', detailed: 'подробно' };
+    const status = prefs.application_status === 'applied'
+      ? 'применено агентом' : 'применение агентом не подтверждено';
+    $('prefs-note').textContent =
+      `Версия ${prefs.version} · ${details[draft.detail] || draft.detail} · ${status}`;
   }
 
-  // --- действия ---
+  function markDirty() {
+    const saved = state.prefs || {};
+    const draft = state.draft || {};
+    state.dirty = draft.style !== saved.style
+      || draft.detail !== saved.detail
+      || (draft.custom || '') !== (saved.custom_style || '');
+    $('dirty-note').hidden = !state.dirty;
+    $('btn-preview').disabled = state.dirty || !state.prefs;
+  }
 
-  async function load() {
-    const [me, prefs] = await Promise.all([api('/me'), api('/preferences')]);
-    state.me = me;
+  function applyPrefs(prefs) {
     state.prefs = prefs;
-    renderMe();
-    renderPrefs();
+    state.draft = { style: prefs.style, detail: prefs.detail, custom: prefs.custom_style || '' };
+    $('custom-style').value = state.draft.custom;
+    renderStyles();
+    renderPrefsNote();
+    markDirty();
+  }
+
+  // --- запуск -------------------------------------------------------------
+
+  async function boot() {
+    // /health живёт вне API-префикса: это служебная проба, а не ресурс кабинета.
+    const health = await fetch('/health', { cache: 'no-store' })
+      .then((r) => r.json()).catch(() => null);
+    state.demo = !!(health && health.mode === 'demo');
+    $('demo-note').hidden = !state.demo;
+
+    const initData = tg && tg.initData ? tg.initData : '';
+    if (!initData) {
+      showError('Откройте приложение из Telegram — вход проверяется по данным бота.');
+      return;
+    }
+    const session = await call('POST', '/session',
+      { init_data: initData, bot_hint: botHint() });
+    if (!session.ok) {
+      showError(errorText(session.data));
+      return;
+    }
+    state.token = session.data.access_token;
+
+    const me = await call('GET', '/me');
+    if (!me.ok) {
+      showError(errorText(me.data));
+      return;
+    }
+    state.me = me.data;
+    $('agent-name').textContent = me.data.agent_name;
+    const status = me.data.service_status;
+    $('status-text').textContent = status === 'available' ? 'готов'
+      : status === 'degraded' ? 'ограниченный режим' : 'недоступен';
+    $('status-pill').classList.toggle('pill--warn', status !== 'available');
+
+    const prefs = await call('GET', '/preferences');
+    if (!prefs.ok) {
+      showError(errorText(prefs.data));
+      return;
+    }
+    applyPrefs(prefs.data);
+
+    const user = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
+    $('user-line').textContent = user && user.first_name
+      ? `${user.first_name} · агент ${me.data.agent_name}`
+      : `Агент ${me.data.agent_name}`;
+    if (!(me.data.capabilities && me.data.capabilities.style_test)) {
+      $('btn-preview').disabled = true;
+      message('preview-msg', 'Тестовый запрос недоступен для вашего аккаунта.', true);
+    }
+
     $('screen-loading').hidden = true;
     $('screen-error').hidden = true;
     $('screen-app').hidden = false;
   }
 
+  // --- действия -----------------------------------------------------------
+
   async function save() {
-    const btn = $('btn-save');
-    btn.disabled = true;
-    try {
-      const payload = {
-        expected_version: state.prefs.version,
-        style: state.draft.style,
-        detail: state.draft.detail,
-        custom_style: state.draft.custom_style.trim(),
-      };
-      state.prefs = await api('/preferences', { method: 'PATCH', body: payload });
-      renderPrefs();
-      showMsg($('save-msg'), 'Стиль сохранён — применится к следующему ответу.', false);
-    } catch (err) {
-      if (err.code === 'VERSION_CONFLICT') {
-        state.prefs = await api('/preferences');
-        renderPrefs();
-      }
-      showMsg($('save-msg'), textError(err), true);
-    } finally {
-      btn.disabled = false;
+    if (!state.prefs || !state.draft) return;
+    const draft = state.draft;
+    let payload;
+    const unchanged = draft.style === state.prefs.style
+      && draft.detail === state.prefs.detail
+      && (draft.custom || '') === (state.prefs.custom_style || '');
+    if (unchanged) {
+      message('save-msg', 'Изменений нет.');
+      return;
     }
+    const isEmpty = draft.style === 'friendly' && draft.detail === 'auto' && !draft.custom;
+    if (isEmpty) {
+      payload = { expected_version: state.prefs.version, reset_style: true };
+    } else {
+      payload = { expected_version: state.prefs.version };
+      if (draft.style !== state.prefs.style) payload.style = draft.style;
+      if (draft.detail !== state.prefs.detail) payload.detail = draft.detail;
+      if ((draft.custom || '') !== (state.prefs.custom_style || '')) {
+        payload.custom_style = draft.custom || '';
+      }
+    }
+    const res = await call('PATCH', '/preferences', payload);
+    if (!res.ok) {
+      message('save-msg', errorText(res.data), true);
+      if (res.status === 409) await refreshPrefs();
+      return;
+    }
+    applyPrefs(res.data);
+    message('save-msg', state.demo
+      ? 'Сохранено. В демо применение агентом не подтверждается.'
+      : 'Сохранено. Применение подтвердит агент при следующем ответе.');
   }
 
-  async function preview() {
-    const btn = $('btn-preview');
-    btn.disabled = true;
-    try {
-      const plan = await api('/actions/preview', {
-        method: 'POST',
-        body: { action_id: 'style_test', expected_preferences_version: state.prefs.version },
-      });
-      state.plan = plan;
-      $('preview-prompt').textContent = plan.prompt;
-      $('preview-requirements').innerHTML = plan.requirements.map((t) => `<li>${esc(t)}</li>`).join('');
-      $('preview-consequences').innerHTML = plan.consequences.map((t) => `<li>${esc(t)}</li>`).join('');
-      $('preview-msg').hidden = true;
-      $('btn-confirm').disabled = false;
-      $('sheet').hidden = false;
-    } catch (err) {
-      if (err.code === 'VERSION_CONFLICT') {
-        state.prefs = await api('/preferences');
-        renderPrefs();
-      }
-      showMsg($('save-msg'), textError(err), true);
-    } finally {
-      btn.disabled = false;
+  async function resetStyle() {
+    if (!state.prefs) return;
+    const res = await call('PATCH', '/preferences',
+      { expected_version: state.prefs.version, reset_style: true });
+    if (!res.ok) {
+      message('save-msg', errorText(res.data), true);
+      if (res.status === 409) await refreshPrefs();
+      return;
     }
+    applyPrefs(res.data);
+    message('save-msg', 'Стиль сброшен: «Дружелюбный», детализация авто, пожелания очищены.');
+  }
+
+  async function refreshPrefs() {
+    const prefs = await call('GET', '/preferences');
+    if (prefs.ok) applyPrefs(prefs.data);
+  }
+
+  // --- предпросмотр -------------------------------------------------------
+
+  async function preview() {
+    if (!state.prefs || state.dirty) {
+      message('preview-msg', 'Сначала сохраните выбранный стиль.', true);
+      return;
+    }
+    message('preview-msg', '');
+    const res = await call('POST', '/actions/preview',
+      { action_id: 'style_test', expected_preferences_version: state.prefs.version });
+    if (!res.ok) {
+      message('preview-msg', errorText(res.data), true);
+      if (res.status === 409) await refreshPrefs();
+      return;
+    }
+    state.plan = res.data;
+    state.idem = newIdemKey();          // ключ привязан к конкретному плану
+    $('prompt').textContent = res.data.prompt;
+    fillList('requirements', res.data.requirements);
+    fillList('consequences', res.data.consequences);
+    message('sheet-msg', '');
+    $('btn-confirm').disabled = false;
+    $('sheet').hidden = false;
+  }
+
+  function fillList(id, items) {
+    const box = $(id);
+    box.textContent = '';
+    (items || []).forEach((item) => box.appendChild(el('li', '', item)));
   }
 
   function closeSheet() {
     $('sheet').hidden = true;
   }
 
-  function newKey() {
-    const bytes = new Uint8Array(16);
-    (window.crypto || window.msCrypto).getRandomValues(bytes);
-    return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
-  }
-
-  async function confirm() {
-    const btn = $('btn-confirm');
-    btn.disabled = true;
-    try {
-      const op = await api('/actions/execute', {
-        method: 'POST',
-        body: { plan_id: state.plan.plan_id, confirmed: true },
-        idem: state.idem || (state.idem = newKey()),
-      });
-      closeSheet();
-      state.opId = op.operation_id;
-      $('card-operation').hidden = false;
-      $('btn-again').hidden = true;
-      renderOperation(op);
-      poll();
-    } catch (err) {
-      showMsg($('preview-msg'), textError(err), true);
-      btn.disabled = false;
-    }
-  }
-
-  const EXEC_RU = { accepted: 'принят', running: 'выполняется', succeeded: 'готов', failed: 'ошибка' };
-  const DELIVERY_RU = { not_started: 'не начата', pending: 'отправляется', sent: 'доставлен', failed: 'не доставлен', unknown: 'статус неизвестен' };
-
-  function renderOperation(op) {
-    $('op-state').textContent = `Выполнение: ${EXEC_RU[op.execution_status] || op.execution_status} · доставка: ${DELIVERY_RU[op.delivery_status] || op.delivery_status}`;
-    const steps = [
-      ['Запрос принят', op.execution_status !== 'accepted'],
-      ['Агент выполнил запрос', op.execution_status === 'succeeded'],
-      ['Ответ доставлен в Telegram', op.delivery_status === 'sent'],
-    ];
-    $('op-steps').innerHTML = steps.map(([label, done]) =>
-      `<li data-done="${done ? 1 : 0}">${esc(label)}</li>`).join('');
-    if (op.error_code) {
-      $('op-steps').innerHTML += `<li data-done="0">Код ошибки: ${esc(op.error_code)}</li>`;
-    }
-    const terminal = op.execution_status === 'succeeded' && ['sent', 'failed', 'unknown'].includes(op.delivery_status);
-    if (terminal || op.execution_status === 'failed') {
-      $('btn-again').hidden = false;
-    }
-  }
-
-  async function poll() {
-    clearTimeout(state.timer);
-    if (!state.opId) return;
-    try {
-      const op = await api('/actions/' + encodeURIComponent(state.opId));
-      renderOperation(op);
-      const terminal = op.execution_status === 'failed' ||
-        (op.execution_status === 'succeeded' && ['sent', 'failed', 'unknown'].includes(op.delivery_status));
-      if (!terminal) state.timer = setTimeout(poll, 1200);
-    } catch (err) {
-      showMsg($('save-msg'), textError(err), true);
-    }
-  }
-
-  // --- запуск ---
-
-  async function boot() {
-    $('btn-reload').addEventListener('click', () => { if (tg && tg.close) { tg.close(); } else { location.reload(); } });
-    $('btn-save').addEventListener('click', save);
-    $('btn-preview').addEventListener('click', preview);
-    $('btn-confirm').addEventListener('click', confirm);
-    $('btn-cancel').addEventListener('click', closeSheet);
-    $('btn-again').addEventListener('click', () => {
-      state.opId = null;
-      state.idem = null;
-      $('card-operation').hidden = true;
-      preview();
-    });
-    $('custom-style').addEventListener('input', (ev) => { state.draft.custom_style = ev.target.value; });
-    $('sheet').addEventListener('click', (ev) => { if (ev.target === $('sheet')) closeSheet(); });
-
-    const initData = tg ? tg.initData : '';
-    if (!initData) {
-      showError({ message: 'Откройте приложение из Telegram — вход проверяется по данным бота.' });
+  async function confirmPlan() {
+    if (!state.plan || !state.idem) return;
+    $('btn-confirm').disabled = true;
+    message('sheet-msg', 'Отправляем подтверждение…');
+    const res = await call('POST', '/actions/execute',
+      { plan_id: state.plan.plan_id, confirmed: true }, { 'Idempotency-Key': state.idem });
+    if (!res.ok) {
+      $('btn-confirm').disabled = false;
+      message('sheet-msg', errorText(res.data), true);
       return;
     }
-    try {
-      tg.ready();
-      tg.expand();
-      if (tg.setHeaderColor) tg.setHeaderColor('#FFFFFF');
-      const session = await api('/session', {
-        method: 'POST',
-        body: { init_data: initData, bot_hint: botHint() },
-      });
-      state.token = session.access_token;
-      await load();
-    } catch (err) {
-      showError(err);
+    closeSheet();
+    state.opId = res.data.operation_id;
+    $('card-operation').hidden = false;
+    renderOperation(res.data);
+    startPolling();
+  }
+
+  // --- операция -----------------------------------------------------------
+
+  function renderOperation(op) {
+    let line = `Выполнение: ${EXEC_TEXT[op.execution_status] || op.execution_status}`;
+    let delivery = DELIVERY_TEXT[op.delivery_status] || op.delivery_status;
+    if (op.delivery_status === 'not_started' && state.demo) delivery = 'не отправлялось (демо)';
+    line += ` · доставка: ${delivery}`;
+    if (op.error_code === 'EXECUTION_UNKNOWN') {
+      line = 'Выполнение: исход неизвестен — автоматически повторять нельзя';
+    } else if (op.error_code) {
+      line += ` · код ${op.error_code}`;
+    }
+    $('op-state').textContent = line;
+
+    const steps = $('op-steps');
+    steps.textContent = '';
+    steps.appendChild(el('li', '', 'Запрос принят'));
+    if (op.execution_status === 'running') steps.appendChild(el('li', '', 'Агент выполняет запрос'));
+    if (op.execution_status === 'succeeded') steps.appendChild(el('li', '', 'Ответ получен'));
+    if (op.execution_status === 'failed') steps.appendChild(el('li', '', 'Выполнение остановлено'));
+    if (op.delivery_status === 'sent') steps.appendChild(el('li', '', 'Ответ доставлен в Telegram'));
+    if (op.delivery_status === 'failed') steps.appendChild(el('li', '', 'Доставка не удалась'));
+    if (op.delivery_status === 'unknown') steps.appendChild(el('li', '', 'Доставка: результат неизвестен'));
+    if (op.delivery_status === 'not_started') {
+      steps.appendChild(el('li', '', state.demo
+        ? 'Демо: сообщение не отправлялось' : 'Доставка не начиналась'));
     }
   }
 
-  document.addEventListener('DOMContentLoaded', boot);
+  function isTerminal(op) {
+    return op.execution_status === 'failed' ||
+      (op.execution_status === 'succeeded' && op.delivery_status !== 'pending');
+  }
+
+  function startPolling() {
+    if (state.polling) return;
+    state.polling = true;
+    const deadline = Date.now() + 60000;
+    const tick = async () => {
+      clearTimeout(state.timer);
+      if (!state.opId) { state.polling = false; return; }
+      const res = await call('GET', '/actions/' + encodeURIComponent(state.opId));
+      if (res.ok) {
+        renderOperation(res.data);
+        if (isTerminal(res.data)) {
+          state.polling = false;
+          await refreshPrefs();
+          return;
+        }
+      } else if (res.status === 401) {
+        state.polling = false;
+        showError(errorText(res.data));
+        return;
+      }
+      if (Date.now() > deadline) {
+        state.polling = false;
+        $('op-state').textContent += ' · проверка остановлена, откройте позже';
+        return;
+      }
+      state.timer = setTimeout(tick, 1200);
+    };
+    tick();
+  }
+
+  // --- события ------------------------------------------------------------
+
+  function wire() {
+    $('btn-save').addEventListener('click', save);
+    $('btn-reset').addEventListener('click', resetStyle);
+    $('btn-preview').addEventListener('click', preview);
+    $('btn-cancel').addEventListener('click', closeSheet);
+    $('btn-confirm').addEventListener('click', confirmPlan);
+    $('btn-reload').addEventListener('click', () => {
+      if (tg && tg.close) { tg.close(); } else { location.reload(); }
+    });
+    $('sheet').addEventListener('click', (ev) => { if (ev.target === $('sheet')) closeSheet(); });
+    $('custom-style').addEventListener('input', () => {
+      if (!state.draft) return;
+      state.draft.custom = $('custom-style').value;
+      markDirty();
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && !$('sheet').hidden) closeSheet();
+    });
+  }
+
+  function init() {
+    wire();
+    if (tg) {
+      if (tg.ready) tg.ready();
+      if (tg.expand) tg.expand();
+      if (tg.setHeaderColor) tg.setHeaderColor('#ffffff');
+    }
+    boot();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();

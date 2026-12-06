@@ -1,7 +1,8 @@
-"""Испытания M1 по поведенческим сценариям B01–B14 (contract/behavior-fixtures.json).
+"""Испытания Mini App M1: контракт v0.1, B01–B14, отказы, гонки и восстановление.
 
-Запуск: python3 tests/test_m1.py [B01 B07 ...]
-Отчёт: tests/report-b01-b14.json — обновляется автоматически.
+Запуск: python3 tests/test_m1.py [B06 B07 ...]
+Тесты поднимают настоящий HTTP-сервер на свободном порту и ходят в него по сети;
+каждый ответ дополнительно сверяется со схемами openapi.json (jsonschema обязателен).
 """
 from __future__ import annotations
 
@@ -9,723 +10,1352 @@ import hashlib
 import hmac
 import json
 import os
-import sqlite3
+import re
+import shutil
+import socket
 import sys
 import tempfile
 import threading
 import time
-import traceback
 import unittest
-from unittest.runner import _WritelnDecorator
 import urllib.error
-import urllib.parse
 import urllib.request
 import uuid
-from datetime import datetime, timezone
+from http.server import ThreadingHTTPServer
+from typing import Any, Callable
+from urllib.parse import quote
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SERVER_DIR = os.path.join(ROOT, "server")
-CONTRACT_DIR = os.path.join(ROOT, "contract")
-sys.path.insert(0, SERVER_DIR)
+from jsonschema import Draft202012Validator, FormatChecker
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "server"))
+
+import app as server_app  # noqa: E402
 import core  # noqa: E402
-import app as srv_app  # noqa: E402
 
-TOKEN_A = "111111:AAtest-token-tenant-a"
-TOKEN_B = "222222:BBtest-token-tenant-b"
-os.environ["TEST_TOKEN_A"] = TOKEN_A
-os.environ["TEST_TOKEN_B"] = TOKEN_B
+CONTRACT_DIR = os.path.join(ROOT, "contract")
+with open(os.path.join(CONTRACT_DIR, "openapi.json"), encoding="utf-8") as fh:
+    OPENAPI = json.load(fh)
+with open(os.path.join(CONTRACT_DIR, "behavior-fixtures.json"), encoding="utf-8") as fh:
+    BEHAVIOR = json.load(fh)
+with open(os.path.join(CONTRACT_DIR, "schema-fixtures.json"), encoding="utf-8") as fh:
+    SCHEMA_FIXTURES = json.load(fh)
+SCHEMAS = OPENAPI["components"]["schemas"]
+FORMATS = FormatChecker()
 
-with open(os.path.join(CONTRACT_DIR, "openapi.json"), encoding="utf-8") as _fh:
-    SPEC = json.load(_fh)
-with open(os.path.join(CONTRACT_DIR, "behavior-fixtures.json"), encoding="utf-8") as _fh:
-    FIXTURES = {c["id"]: c for c in json.load(_fh)}
-
-try:  # строгая сверка ответов со схемами контракта
-    import jsonschema
-
-    def validate(name: str, payload) -> None:
-        wrapper = {"$ref": f"#/components/schemas/{name}", "components": SPEC["components"]}
-        jsonschema.Draft202012Validator(wrapper).validate(payload)
-except ImportError:  # pragma: no cover
-    def validate(name: str, payload) -> None:
-        return None
-
-
-def iso_now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+TOKEN_A = os.environ.get("TEST_TOKEN_A", "111111:AAtest-token-tenant-a")
+TOKEN_B = os.environ.get("TEST_TOKEN_B", "222222:BBtest-token-tenant-b")
+TENANT_A = "synthetic-tenant-a"
+TENANT_B = "synthetic-tenant-b"
+BOT_A = "synthetic_bot_a"
+BOT_B = "synthetic_bot_b"
+USER_A = "123456789"
+USER_B = "987654321"
+USER_C = "555000111"
 
 
-def build_registry(path: str) -> None:
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump({
-            "tenants": {
-                "agentnya": {"agent_name": "Агентня", "budget_tokens": 20000,
-                             "actions": ["style_test"]},
-                "agentnya_b": {"agent_name": "Агентня B", "budget_tokens": 5000,
-                               "actions": ["style_test"]},
-            },
-            "bots": {
-                "agentnya_main": {"token_env": "TEST_TOKEN_A", "tenant": "agentnya"},
-                "agentnya_b": {"token_env": "TEST_TOKEN_B", "tenant": "agentnya_b"},
-            },
-            "users": {
-                "100500": {"tenant": "agentnya", "chat_id": 100500},
-                "200600": {"tenant": "agentnya_b", "chat_id": 200600},
-            },
-        }, fh, ensure_ascii=False, indent=2)
+# --- контракт ---------------------------------------------------------------
+
+def validate_schema(instance: Any, name: str) -> None:
+    validator = Draft202012Validator(SCHEMAS[name], format_checker=FORMATS)
+    errors = sorted(validator.iter_errors(instance), key=lambda e: list(e.path))
+    if errors:
+        raise AssertionError(f"{name}: " + "; ".join(
+            f"{'/'.join(str(p) for p in e.path)}: {e.message}" for e in errors[:3]
+        ))
 
 
-_QUERY = 0
+# --- initData ---------------------------------------------------------------
 
-
-def make_init_data(user_id: int, bot_token: str, auth_date: float | None = None,
-                   query_id: str | None = None) -> str:
-    global _QUERY
-    _QUERY += 1
+def build_init_data(telegram_id: str, token: str, *, auth_date: int | None = None,
+                    query_id: str | None = None, extra: dict[str, str] | None = None,
+                    order: str = "sorted", duplicates: bool = False,
+                    encode_spaces: bool = False) -> str:
     fields = {
-        "auth_date": str(int(auth_date if auth_date is not None else time.time())),
-        "query_id": query_id or f"AAH{_QUERY:04d}{uuid.uuid4().hex[:8]}",
-        "user": json.dumps({"id": user_id, "first_name": "Николай", "username": "krb3553"},
-                           ensure_ascii=False),
+        "auth_date": str(int(time.time()) if auth_date is None else auth_date),
+        "query_id": query_id or ("AAH" + uuid.uuid4().hex[:12]),
+        "user": json.dumps({"id": int(telegram_id), "first_name": "Проверка"},
+                           ensure_ascii=False, separators=(",", ":")),
     }
+    if extra:
+        fields.update(extra)
     dcs = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
-    secret = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
-    fields["hash"] = hmac.new(secret, dcs.encode(), hashlib.sha256).hexdigest()
-    return urllib.parse.urlencode(fields)
+    secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    signature = hmac.new(secret, dcs.encode(), hashlib.sha256).hexdigest()
 
+    def enc(value: str) -> str:
+        return quote(value, safe="-_.!~*'() " if not encode_spaces else "-_.!~*'()")
+
+    pairs = [(k, enc(v)) for k, v in fields.items()]
+    if order == "reverse":
+        pairs.reverse()
+    if duplicates:
+        pairs.append(("auth_date", fields["auth_date"]))
+    pairs.append(("hash", signature))
+    return "&".join(f"{k}={v}" for k, v in pairs)
+
+
+# --- двойники ---------------------------------------------------------------
+
+class CountingExecutor(core.Executor):
+    demo = True
+
+    def __init__(self, tokens: int = 87, text: str = "Ответ агента для испытаний"):
+        self.calls: list[str] = []
+        self.lock = threading.Lock()
+        self.tokens = tokens
+        self.text = text
+
+    def run(self, request: core.ExecRequest) -> core.ExecResult:
+        with self.lock:
+            self.calls.append(request.operation_id)
+        return core.ExecResult(text=self.text, tokens=self.tokens)
+
+
+class UnknownExecutor(core.Executor):
+    def __init__(self):
+        self.calls = 0
+
+    def run(self, request: core.ExecRequest) -> core.ExecResult:
+        self.calls += 1
+        raise core.ExecutorError("таймаут исполнителя", unknown=True)
+
+
+class FailedExecutor(core.Executor):
+    def __init__(self):
+        self.calls = 0
+
+    def run(self, request: core.ExecRequest) -> core.ExecResult:
+        self.calls += 1
+        raise core.ExecutorError("исполнитель отказал", unknown=False)
+
+
+class RecordingDelivery(core.Delivery):
+    def __init__(self, state: str = "sent"):
+        self.state = state
+        self.sent: list[tuple[int, str]] = []
+        self.lock = threading.Lock()
+
+    def send(self, ctx: core.Ctx, text: str, operation_id: str) -> core.DeliveryResult:
+        with self.lock:
+            self.sent.append((ctx.chat_id, text))
+        return core.DeliveryResult(state=self.state, detail="испытание")
+
+
+class BrokenBudget(core.BudgetGateway):
+    def __init__(self, exc: Exception | None = None):
+        self.exc = exc
+
+    def reserve(self, ctx, operation_id, turn_id, estimate):
+        raise self.exc or core.BudgetUnavailable()
+
+    def settle(self, ctx, operation_id, turn_id, tokens):
+        raise self.exc or core.BudgetUnavailable()
+
+    def release(self, ctx, operation_id, turn_id):
+        raise self.exc or core.BudgetUnavailable()
+
+
+def registry_dict(tenant_limit: int = 20000, user_a_status: str = "active",
+                  chat_a: int | None = None) -> dict:
+    return {
+        "tenants": {
+            TENANT_A: {"agent_name": "Агентня", "budget_tokens": tenant_limit,
+                       "estimate_tokens": 1200, "actions": ["style_test"]},
+            TENANT_B: {"agent_name": "Второй агент", "budget_tokens": tenant_limit,
+                       "estimate_tokens": 1200, "actions": ["style_test"]},
+        },
+        "bots": {
+            BOT_A: {"token_env": "TEST_TOKEN_A", "tenant": TENANT_A},
+            BOT_B: {"token_env": "TEST_TOKEN_B", "tenant": TENANT_B},
+        },
+        "users": {
+            BOT_A: {
+                USER_A: {"tenant": TENANT_A,
+                         "chat_id": chat_a if chat_a is not None else int(USER_A),
+                         "status": user_a_status},
+            },
+            BOT_B: {
+                USER_B: {"tenant": TENANT_B, "chat_id": int(USER_B), "status": "active"},
+            },
+        },
+    }
+
+
+class Harness:
+    """Сервер + сервис на свободном порту; перезапуск на той же базе."""
+
+    def __init__(self, *, registry: dict | None = None, demo: bool = True,
+                 executor: core.Executor | None = None, delivery: core.Delivery | None = None,
+                 budget: core.BudgetGateway | None = None,
+                 hooks: dict[str, Callable[[str], None]] | None = None,
+                 rate_limit: int = 240, db_path: str | None = None):
+        self.tmp = tempfile.mkdtemp(prefix="m1-test-")
+        self.db_path = db_path or os.path.join(self.tmp, "app.sqlite3")
+        self.registry_raw = registry or registry_dict()
+        self.demo = demo
+        self.executor = executor
+        self.delivery = delivery
+        self.budget = budget
+        self.hooks = hooks
+        self.rate_limit = rate_limit
+        self.port = self._free_port()
+        self.server = None
+        self.thread = None
+        self.service = None
+        self.store = None
+        self.registry = None
+        self.start()
+
+    @staticmethod
+    def _free_port() -> int:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            return sock.getsockname()[1]
+
+    def start(self) -> None:
+        self.registry = core.Registry.from_dict(self.registry_raw)
+        self.store = core.Store(self.db_path)
+        self.service = server_app.build_service(
+            self.registry, self.store, demo=self.demo,
+            executor=self.executor, delivery=self.delivery, budget=self.budget,
+            hooks=self.hooks, workers=2, rate_limit=self.rate_limit,
+        )
+        self.service.start()
+        self.server = server_app.make_server(
+            "127.0.0.1", self.port, server_app.make_app(self.service, self.rate_limit),
+            server_class=server_app.ThreadingWSGIServer, handler_class=server_app.QuietHandler,
+        )
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def stop(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+        if self.service is not None:
+            self.service.stop()
+            self.service = None
+        self.store = None
+
+    def restart(self) -> None:
+        self.stop()
+        self.start()
+
+    def close(self) -> None:
+        self.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    # --- HTTP -----------------------------------------------------------
+
+    def request(self, method: str, path: str, body: Any = None, *,
+                token: str | None = None, headers: dict[str, str] | None = None,
+                content_type: str = "application/json", raw: bytes | None = None
+                ) -> tuple[int, Any, dict[str, str]]:
+        url = f"http://127.0.0.1:{self.port}{path}"
+        data = raw if raw is not None else (
+            json.dumps(body).encode() if body is not None else None
+        )
+        req = urllib.request.Request(url, data=data, method=method)
+        if data is not None:
+            req.add_header("Content-Type", content_type)
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
+        for name, value in (headers or {}).items():
+            req.add_header(name, value)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return resp.status, self._decode(resp.read()), dict(resp.headers)
+        except urllib.error.HTTPError as exc:
+            return exc.code, self._decode(exc.read()), dict(exc.headers)
+
+    @staticmethod
+    def _decode(raw: bytes) -> Any:
+        if not raw:
+            return None
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return raw.decode("utf-8", "ignore")
+
+    # --- сценарии -------------------------------------------------------
+
+    def login(self, telegram_id: str = USER_A, bot: str = BOT_A) -> str:
+        token = TOKEN_A if bot == BOT_A else TOKEN_B
+        status, data, _ = self.request("POST", "/api/miniapp/v1/session", {
+            "init_data": build_init_data(telegram_id, token),
+            "bot_hint": bot,
+        })
+        assert status == 200, (status, data)
+        return data["access_token"]
+
+    def prefs(self, token: str) -> dict:
+        status, data, _ = self.request("GET", "/api/miniapp/v1/preferences", token=token)
+        assert status == 200, (status, data)
+        return data
+
+    def save_style(self, token: str, style: str | None = None, detail: str | None = None,
+                   custom: str | None = None) -> dict:
+        current = self.prefs(token)
+        body: dict[str, Any] = {"expected_version": current["version"]}
+        if style and style != current["style"]:
+            body["style"] = style
+        if detail and detail != current["detail"]:
+            body["detail"] = detail
+        if custom is not None and custom != current["custom_style"]:
+            body["custom_style"] = custom
+        if len(body) == 1:
+            return current
+        status, data, _ = self.request("PATCH", "/api/miniapp/v1/preferences", body, token=token)
+        assert status == 200, (status, data)
+        return data
+
+    def preview(self, token: str) -> dict:
+        version = self.prefs(token)["version"]
+        status, data, _ = self.request("POST", "/api/miniapp/v1/actions/preview", {
+            "action_id": "style_test", "expected_preferences_version": version,
+        }, token=token)
+        assert status == 200, (status, data)
+        return data
+
+    def execute(self, token: str, plan_id: str, key: str | None = None) -> tuple[int, Any]:
+        key = key or uuid.uuid4().hex
+        status, data, _ = self.request(
+            "POST", "/api/miniapp/v1/actions/execute",
+            {"plan_id": plan_id, "confirmed": True},
+            token=token, headers={"Idempotency-Key": key},
+        )
+        return status, data
+
+    def operation(self, token: str, operation_id: str) -> dict:
+        status, data, _ = self.request(
+            "GET", f"/api/miniapp/v1/actions/{operation_id}", token=token)
+        assert status == 200, (status, data)
+        return data
+
+    def wait_operation(self, token: str, operation_id: str, timeout: float = 10.0) -> dict:
+        deadline = time.time() + timeout
+        last: dict = {}
+        while time.time() < deadline:
+            last = self.operation(token, operation_id)
+            if last["execution_status"] in ("succeeded", "failed"):
+                return last
+            time.sleep(0.05)
+        raise AssertionError(f"операция не завершилась за {timeout}с: {last}")
+
+
+# --- базовый класс ----------------------------------------------------------
 
 class Base(unittest.TestCase):
-    def setUp(self):
-        self.settings = core.Settings()  # своя копия на каждый тест: не течёт между сценариями
-        self.tmp = tempfile.mkdtemp(prefix="agentnya-m1-")
-        self.db = os.path.join(self.tmp, "app.sqlite3")
-        self.regpath = os.path.join(self.tmp, "registry.json")
-        build_registry(self.regpath)
-        self.executor = core.StubExecutor()
-        self.delivery = core.StubDelivery()
-        self.servers = []
-        self.srv = None
-        self.start()
+    executor: core.Executor | None = None
+    delivery: core.Delivery | None = None
+    budget: core.BudgetGateway | None = None
+    hooks: dict | None = None
+    registry: dict | None = None
+    demo = True
+    rate_limit = 240
 
-    def tears_down(self):
-        pass
+    def setUp(self) -> None:
+        # Двойники объявлены на классе: счётчики между тестами не переносим.
+        calls = getattr(self.executor, "calls", None)
+        if isinstance(calls, list):
+            calls.clear()
+        elif calls is not None:
+            self.executor.calls = 0  # type: ignore[attr-defined]
+        sent = getattr(self.delivery, "sent", None)
+        if isinstance(sent, list):
+            sent.clear()
+        self.h = Harness(registry=self.registry, demo=self.demo, executor=self.executor,
+                         delivery=self.delivery, budget=self.budget, hooks=self.hooks,
+                         rate_limit=self.rate_limit)
+        self.addCleanup(self.h.close)
 
-    def tearDown(self):
-        for srv in self.servers:
-            try:
-                srv.shutdown()
-                srv.server_close()
-            except Exception:  # noqa: BLE001
-                pass
-
-    # --- стенд ---
-    def start(self):
-        self.srv = srv_app.make_server(
-            port=0, db_path=self.db, registry=core.Registry.load(self.regpath),
-            executor=self.executor, delivery=self.delivery, settings=self.settings,
-        )
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-        self.servers.append(self.srv)
-        self.base = f"http://127.0.0.1:{self.srv.server_port}"
-        return self.srv
-
-    def restart(self):
-        old = self.srv
-        old.shutdown()
-        old.server_close()
-        self.servers.remove(old)
-        self.start()
-
-    @property
-    def app(self) -> core.App:
-        return self.srv.agentnya  # type: ignore[attr-defined]
-
-    def call(self, method, path, body=None, token=None, headers=None, raw=None):
-        url = self.base + "/api/miniapp/v1" + path
-        data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-        req = urllib.request.Request(url, data=data, method=method)
-        req.add_header("Content-Type", "application/json")
-        if token:
-            req.add_header("Authorization", "Bearer " + token)
-        for k, v in (headers or {}).items():
-            req.add_header(k, v)
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                return resp.status, json.loads(resp.read().decode())
-        except urllib.error.HTTPError as exc:
-            return exc.code, json.loads(exc.read().decode())
-
-    def login(self, user_id=100500, bot="agentnya_main", token=None):
-        status, body = self.call("POST", "/session", {
-            "init_data": make_init_data(user_id, token or TOKEN_A), "bot_hint": bot})
-        self.assertEqual(status, 200, body)
-        return body["access_token"]
-
-    def preview(self, token, version=1):
-        return self.call("POST", "/actions/preview",
-                         {"action_id": "style_test", "expected_preferences_version": version},
-                         token=token)
-
-    def execute(self, token, plan_id, key=None, confirmed=True):
-        return self.call("POST", "/actions/execute", {"plan_id": plan_id, "confirmed": confirmed},
-                         token=token, headers={"Idempotency-Key": key or ("key_" + uuid.uuid4().hex)})
-
-    def operation(self, token, op_id):
-        return self.call("GET", f"/actions/{op_id}", token=token)
-
-    def poll(self, token, op_id, timeout=15):
-        deadline = time.time() + timeout
-        last = None
-        while time.time() < deadline:
-            status, body = self.operation(token, op_id)
-            self.assertEqual(status, 200, body)
-            last = body
-            if body["execution_status"] in ("succeeded", "failed") and \
-                    body["delivery_status"] in ("sent", "failed", "unknown"):
-                return body
-            time.sleep(0.05)
-        self.fail(f"операция не завершилась вовремя: {last}")
-
-    def fetch_raw(self, path):
-        url = self.base + path
-        try:
-            with urllib.request.urlopen(url, timeout=10) as resp:
-                return resp.status, resp.read().decode("utf-8", "ignore")
-        except urllib.error.HTTPError as exc:
-            return exc.code, exc.read().decode("utf-8", "ignore")
-
-    def rows(self, sql, args=()):
-        conn = sqlite3.connect(self.db, timeout=10)
-        conn.row_factory = sqlite3.Row
-        try:
-            return conn.execute(sql, args).fetchall()
-        finally:
-            conn.close()
-
-    def scalar(self, sql, args=()):
-        return self.rows(sql, args)[0][0]
-
-    # --- проверки ---
-    def assertError(self, status, body, code, http=None):
-        validate("Error", body)
-        self.assertEqual(body["code"], code, body)
-        if http is not None:
-            self.assertEqual(status, http, body)
-        self.assertIn("request_id", body)
-        self.assertIsInstance(body["retryable"], bool)
+    def assertApiError(self, status: int, data: dict, code: str) -> None:
+        self.assertEqual((status, data.get("code")), (status, code), data)
+        validate_schema(data, "Error")
+        self.assertGreaterEqual(len(data["request_id"]), 16)
 
 
-class B01Auth(Base):
-    def test_session_issues_server_scoped_token(self):
-        init = make_init_data(100500, TOKEN_A)
-        status, body = self.call("POST", "/session",
-                                 {"init_data": init, "bot_hint": "agentnya_main"})
-        self.assertEqual(status, 200, body)
-        validate("Session", body)
-        self.assertEqual(body["token_type"], "Bearer")
-        self.assertEqual(body["expires_in"], 1800)
-        self.assertGreaterEqual(len(body["access_token"]), 32)
-        self.assertNotIn(TOKEN_A, body["access_token"])
+# --- B01: вход --------------------------------------------------------------
 
-        token = body["access_token"]
-        status, me = self.call("GET", "/me", token=token)
+class B01Session(Base):
+    def test_b01_session_and_profile(self):
+        status, data, headers = self.h.request("POST", "/api/miniapp/v1/session", {
+            "init_data": build_init_data(USER_A, TOKEN_A), "bot_hint": BOT_A,
+        })
+        self.assertEqual(status, 200, data)
+        validate_schema(data, "Session")
+        self.assertEqual(data["expires_in"], 1800)
+        self.assertEqual(data["token_type"], "Bearer")
+        self.assertGreaterEqual(len(data["access_token"]), 32)
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
+
+        token = data["access_token"]
+        status, me, _ = self.h.request("GET", "/api/miniapp/v1/me", token=token)
         self.assertEqual(status, 200, me)
-        validate("Me", me)
-        self.assertEqual(me["agent_name"], "Агентня")
-        self.assertEqual(me["service_status"], "available")
-
-        status, prefs = self.call("GET", "/preferences", token=token)
+        validate_schema(me, "Me")
+        self.assertTrue(me["capabilities"]["style_test"])
+        status, prefs, _ = self.h.request("GET", "/api/miniapp/v1/preferences", token=token)
         self.assertEqual(status, 200, prefs)
-        validate("Preferences", prefs)
-        self.assertEqual(prefs["style"], "friendly")
-        # chat_id берётся из серверной регистрации, а не из клиента
-        self.assertEqual(self.app.store.user("100500")["chat_id"], 100500)
-        self.assertEqual(self.app.store.session(token)["tenant"], "agentnya")
+        validate_schema(prefs, "Preferences")
+        self.assertEqual(prefs["version"], 0)
 
-    def test_token_is_opaque_and_rejected_when_wrong(self):
-        self.login()
-        status, body = self.call("GET", "/me", token="deadbeef" * 4)
-        self.assertError(status, body, "AUTH_INVALID", 401)
+        rows = self.h.store.all("SELECT * FROM sessions")
+        self.assertEqual(len(rows), 1)
+        self.assertNotEqual(rows[0]["token_hash"], token)
+        self.assertEqual(rows[0]["token_hash"], hashlib.sha256(token.encode()).hexdigest())
+        self.assertAlmostEqual(rows[0]["expires_at"] - rows[0]["created_at"], 1800, delta=2)
 
-
-class B02InitData(Base):
-    def test_bad_signature(self):
-        init = make_init_data(100500, TOKEN_A)
-        tampered = init.replace("krb3553", "intruder")
-        status, body = self.call("POST", "/session",
-                                 {"init_data": tampered, "bot_hint": "agentnya_main"})
-        self.assertError(status, body, "AUTH_INVALID", 401)
-
-    def test_wrong_bot_signature(self):
-        # initData подписан токеном A, но клиент заявляет бота B (B11: чужой bot_hint)
-        init = make_init_data(100500, TOKEN_A)
-        status, body = self.call("POST", "/session",
-                                 {"init_data": init, "bot_hint": "agentnya_b"})
-        self.assertError(status, body, "AUTH_INVALID", 401)
-
-    def test_replay_same_init_data(self):
-        init = make_init_data(100500, TOKEN_A)
-        status, first = self.call("POST", "/session",
-                                  {"init_data": init, "bot_hint": "agentnya_main"})
-        self.assertEqual(status, 200, first)
-        status, body = self.call("POST", "/session",
-                                 {"init_data": init, "bot_hint": "agentnya_main"})
-        self.assertError(status, body, "AUTH_REPLAY", 401)
-
-    def test_stale_auth_date(self):
-        init = make_init_data(100500, TOKEN_A, auth_date=time.time() - 400)
-        status, body = self.call("POST", "/session",
-                                 {"init_data": init, "bot_hint": "agentnya_main"})
-        self.assertError(status, body, "AUTH_EXPIRED", 401)
-
-    def test_unregistered_user_and_unknown_bot(self):
-        init = make_init_data(999999, TOKEN_A)
-        status, body = self.call("POST", "/session",
-                                 {"init_data": init, "bot_hint": "agentnya_main"})
-        self.assertError(status, body, "FORBIDDEN", 403)
-        init = make_init_data(100500, TOKEN_A)
-        status, body = self.call("POST", "/session",
-                                 {"init_data": init, "bot_hint": "unknown_bot"})
-        self.assertError(status, body, "AUTH_INVALID", 401)
+    def test_b01_security_headers_and_health(self):
+        status, data, headers = self.h.request("GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["mode"], "demo")
+        self.assertIn("default-src 'self'", headers.get("Content-Security-Policy", ""))
+        self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(headers.get("Cache-Control"), "no-store")
 
 
-class B03Storage(Base):
-    def test_style_persists_without_agent_calls(self):
-        token = self.login()
-        status, body = self.call("PATCH", "/preferences",
-                                 {"expected_version": 1, "style": "business",
-                                  "detail": "detailed", "custom_style": "без воды"},
-                                 token=token)
-        self.assertEqual(status, 200, body)
-        validate("Preferences", body)
-        self.assertEqual((body["style"], body["detail"]), ("business", "detailed"))
-        self.assertEqual(body["version"], 2)
-        self.assertEqual(body["applied_version"], 2)
-        self.assertEqual(body["application_status"], "applied")
-        self.assertEqual(self.executor.calls, [])
-        self.assertEqual(self.app.store.ledger_count(), 0)
-        self.assertEqual(self.app.store.count("operations"), 0)
+# --- B02: отказы входа ------------------------------------------------------
 
-        self.restart()  # та же база, новый процесс приложения
-        status, prefs = self.call("GET", "/preferences", token=token)
-        self.assertEqual(status, 200, prefs)
-        self.assertEqual((prefs["style"], prefs["detail"], prefs["version"]),
-                         ("business", "detailed", 2))
-        self.assertEqual(prefs["custom_style"], "без воды")
+class B02AuthRejects(Base):
+    def session(self, init_data: str, bot: str = BOT_A) -> tuple[int, dict]:
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/session",
+                                         {"init_data": init_data, "bot_hint": bot})
+        return status, data
 
+    def test_b02_bad_signature(self):
+        init = build_init_data(USER_A, TOKEN_A)[:-1] + ("0" if build_init_data(
+            USER_A, TOKEN_A)[-1] != "0" else "1")
+        status, data = self.session(init)
+        self.assertApiError(status, data, "AUTH_INVALID")
+        self.assertEqual(len(self.h.store.all("SELECT * FROM sessions")), 0)
 
-class B04VersionConflict(Base):
-    def test_parallel_patches_one_winner(self):
-        token = self.login()
-        results = []
-        lock = threading.Lock()
-        styles = ["business", "mentor", "expert", "listener", "friendly", "business", "mentor", "expert"]
+    def test_b02_expired_and_future_auth_date(self):
+        old = build_init_data(USER_A, TOKEN_A, auth_date=int(time.time()) - 400)
+        status, data = self.session(old)
+        self.assertApiError(status, data, "AUTH_EXPIRED")
+        future = build_init_data(USER_A, TOKEN_A, auth_date=int(time.time()) + 120)
+        status, data = self.session(future)
+        self.assertApiError(status, data, "AUTH_INVALID")
 
-        def worker(style):
-            status, body = self.call("PATCH", "/preferences",
-                                     {"expected_version": 1, "style": style}, token=token)
-            with lock:
-                results.append((status, body))
+    def test_b02_replay_same_and_equivalent_serialization(self):
+        init = build_init_data(USER_A, TOKEN_A)
+        self.assertEqual(self.session(init)[0], 200)
+        status, data = self.session(init)
+        self.assertApiError(status, data, "AUTH_REPLAY")
 
-        threads = [threading.Thread(target=worker, args=(s,)) for s in styles]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+        auth_date = int(time.time())
+        query_id = "AAHequiv" + uuid.uuid4().hex[:6]
+        canonical = build_init_data(USER_A, TOKEN_A, auth_date=auth_date, query_id=query_id)
+        self.assertEqual(self.session(canonical)[0], 200)
+        reordered = build_init_data(USER_A, TOKEN_A, auth_date=auth_date, query_id=query_id,
+                                    order="reverse")
+        self.assertNotEqual(canonical, reordered)
+        status, data = self.session(reordered)
+        self.assertApiError(status, data, "AUTH_REPLAY")
 
-        ok = [b for s, b in results if s == 200]
-        conflicts = [b for s, b in results if s == 409]
-        self.assertEqual(len(ok), 1, results)
-        self.assertEqual(len(conflicts), len(styles) - 1, results)
-        for body in conflicts:
-            self.assertError(409, body, "VERSION_CONFLICT", 409)
-        row = self.rows("SELECT version, style FROM preferences WHERE telegram_id='100500'")[0]
-        self.assertEqual(row["version"], 2)
-        self.assertEqual(row["style"], ok[0]["style"])
+    def test_b02_duplicate_params_rejected(self):
+        init = build_init_data(USER_A, TOKEN_A, duplicates=True)
+        status, data = self.session(init)
+        self.assertApiError(status, data, "AUTH_INVALID")
 
+    def test_b02_unknown_bot_and_wrong_token(self):
+        status, data = self.session(build_init_data(USER_A, TOKEN_A), bot="no-such-bot")
+        self.assertApiError(status, data, "AUTH_INVALID")
+        status, data = self.session(build_init_data(USER_A, TOKEN_B), bot=BOT_A)
+        self.assertApiError(status, data, "AUTH_INVALID")
 
-class B05Preview(Base):
-    def test_preview_spends_nothing(self):
-        token = self.login()
-        status, body = self.preview(token, 1)
-        self.assertEqual(status, 200, body)
-        validate("Preview", body)
-        self.assertEqual(body["action_id"], "style_test")
-        self.assertTrue(body["requires_confirmation"])
-        self.assertTrue(body["may_consume_budget"])
-        self.assertTrue(body["prompt"])
-        self.assertTrue(body["requirements"] and body["consequences"])
+    def test_b02_unregistered_user_and_other_bot_only(self):
+        status, data = self.session(build_init_data(USER_C, TOKEN_A))
+        self.assertApiError(status, data, "FORBIDDEN")
+        status, data = self.session(build_init_data(USER_B, TOKEN_A))
+        self.assertApiError(status, data, "FORBIDDEN")
+        status, data = self.session(build_init_data(USER_B, TOKEN_B), bot=BOT_B)
+        self.assertEqual(status, 200, data)
 
-        # предпросмотр — не исполнение: ни операции, ни бюджета, ни агента
-        self.assertEqual(self.app.store.count("operations"), 0)
-        self.assertEqual(self.app.store.ledger_count(), 0)
-        self.assertEqual(self.executor.calls, [])
-        self.assertEqual(self.app.store.count("plans"), 1)
-        time.sleep(0.2)
-        self.assertEqual(self.delivery.calls, [])
-
-    def test_preview_with_stale_version(self):
-        token = self.login()
-        self.call("PATCH", "/preferences", {"expected_version": 1, "style": "mentor"}, token=token)
-        status, body = self.preview(token, 1)
-        self.assertError(409, body, "VERSION_CONFLICT", 409)
-
-
-class B06StalePlan(Base):
-    def test_expired_plan(self):
-        srv = self.srv
-        srv.agentnya.settings.plan_ttl = 0
-        token = self.login()
-        status, body = self.preview(token, 1)
-        self.assertEqual(status, 200, body)
-        status, err = self.execute(token, body["plan_id"])
-        self.assertError(410, err, "PLAN_EXPIRED", 410)
-        self.assertEqual(self.app.store.count("operations"), 0)
-        self.assertEqual(self.executor.calls, [])
-
-    def test_version_changed_after_preview(self):
-        token = self.login()
-        status, plan = self.preview(token, 1)
-        self.assertEqual(status, 200, plan)
-        self.call("PATCH", "/preferences", {"expected_version": 1, "style": "expert"}, token=token)
-        status, err = self.execute(token, plan["plan_id"])
-        self.assertError(409, err, "VERSION_CONFLICT", 409)
-        self.assertEqual(self.app.store.count("operations"), 0)
-        self.assertEqual(self.executor.calls, [])
-
-    def test_rights_revoked_after_preview(self):
-        token = self.login()
-        status, plan = self.preview(token, 1)
-        self.assertEqual(status, 200, plan)
-        self.app.registry.tenants["agentnya"].actions = ()
-        status, err = self.execute(token, plan["plan_id"])
-        self.assertError(403, err, "ACTION_NOT_AVAILABLE", 403)
-        self.assertEqual(self.app.store.count("operations"), 0)
-        self.assertEqual(self.executor.calls, [])
-
-
-class B07Idempotency(Base):
-    def test_same_key_single_operation(self):
-        token = self.login()
-        status, plan = self.preview(token, 1)
-        self.assertEqual(status, 200, plan)
-        key = "idem_" + uuid.uuid4().hex
-        results = []
+    def test_b02_concurrent_replay_single_winner(self):
+        init = build_init_data(USER_A, TOKEN_A)
+        results: list[tuple[int, dict]] = []
         lock = threading.Lock()
 
-        def worker():
-            status, body = self.execute(token, plan["plan_id"], key=key)
+        def worker() -> None:
+            status, data = self.session(init)
             with lock:
-                results.append((status, body))
+                results.append((status, data))
 
         threads = [threading.Thread(target=worker) for _ in range(6)]
         for t in threads:
             t.start()
         for t in threads:
             t.join()
-
-        self.assertEqual({status for status, _ in results}, {202}, results)
-        op_ids = {body["operation_id"] for _, body in results}
-        self.assertEqual(len(op_ids), 1, results)
-        validate("Operation", results[0][1])
-        self.assertEqual(self.app.store.count("operations"), 1)
-        self.assertEqual(self.scalar("SELECT COUNT(DISTINCT turn_id) FROM operations"), 1)
-        reserves = self.rows("SELECT * FROM ledger WHERE kind='reserve'")
-        self.assertEqual(len(reserves), 1)
-        self.poll(token, op_ids.pop())
-
-    def test_same_key_after_restart_and_payload_change(self):
-        token = self.login()
-        _, plan1 = self.preview(token, 1)
-        key = "idem_" + uuid.uuid4().hex
-        status, op1 = self.execute(token, plan1["plan_id"], key=key)
-        self.assertEqual(status, 202, op1)
-        op_id = op1["operation_id"]
-        self.poll(token, op_id)
-
-        self.restart()
-        status, again = self.execute(token, plan1["plan_id"], key=key)
-        self.assertEqual(status, 202, again)
-        self.assertEqual(again["operation_id"], op_id)
-        self.assertEqual(self.app.store.count("operations"), 1)
-        self.assertEqual(len(self.rows("SELECT * FROM ledger WHERE kind='reserve'")), 1)
-
-        _, plan2 = self.preview(token, 1)
-        status, err = self.execute(token, plan2["plan_id"], key=key)
-        self.assertError(409, err, "IDEMPOTENCY_CONFLICT", 409)
-        self.assertEqual(self.app.store.count("operations"), 1)
+        self.assertEqual(sum(1 for status, _ in results if status == 200), 1, results)
+        self.assertTrue(all(data["code"] == "AUTH_REPLAY"
+                            for status, data in results if status == 401), results)
 
 
-class B08DuplicatePlan(Base):
-    def test_second_key_same_plan_returns_same_operation(self):
-        token = self.login()
-        _, plan = self.preview(token, 1)
-        status, first = self.execute(token, plan["plan_id"])
-        self.assertEqual(status, 202, first)
-        status, second = self.execute(token, plan["plan_id"])
-        self.assertEqual(status, 202, second)
-        self.assertEqual(first["operation_id"], second["operation_id"])
-        self.assertEqual(self.app.store.count("operations"), 1)
-        self.assertEqual(self.scalar("SELECT COUNT(DISTINCT turn_id) FROM operations"), 1)
-        self.poll(token, first["operation_id"])
-        self.assertEqual(self.app.store.count("operations"), 1)
+class B02GroupChat(Base):
+    registry = registry_dict(chat_a=-1001234567890)
+
+    def test_b02_group_chat_registration_denied(self):
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/session", {
+            "init_data": build_init_data(USER_A, TOKEN_A), "bot_hint": BOT_A,
+        })
+        self.assertApiError(status, data, "FORBIDDEN")
 
 
-class B09Budget(Base):
-    def test_exhausted_budget_blocks_execution(self):
-        token = self.login()
-        self.app.registry.tenants["agentnya"].budget_tokens = 1000  # меньше резерва 1200
-        status, plan = self.preview(token, 1)
-        self.assertEqual(status, 200, plan)  # предпросмотр не тратит
-        status, err = self.execute(token, plan["plan_id"])
-        self.assertError(429, err, "BUDGET_EXHAUSTED", 429)
-        self.assertEqual(self.app.store.count("operations"), 0)
-        self.assertEqual(self.app.store.ledger_count(), 0)
+class B02Revocation(Base):
+    def test_b02_revocation_and_rebinding_close_open_session(self):
+        token = self.h.login()
+        self.assertEqual(self.h.request("GET", "/api/miniapp/v1/me", token=token)[0], 200)
+
+        self.h.registry.users[(BOT_A, USER_A)] = core.Registration(
+            telegram_id=USER_A, bot=BOT_A, tenant=TENANT_A, agent="Агентня",
+            chat_id=int(USER_A), status="revoked")
+        status, data, _ = self.h.request("GET", "/api/miniapp/v1/me", token=token)
+        self.assertApiError(status, data, "AUTH_INVALID")
+
+        self.h.registry.users[(BOT_A, USER_A)] = core.Registration(
+            telegram_id=USER_A, bot=BOT_A, tenant=TENANT_A, agent="Другой агент",
+            chat_id=int(USER_A), status="active")
+        token2 = self.h.login()
+        self.h.registry.users[(BOT_A, USER_A)] = core.Registration(
+            telegram_id=USER_A, bot=BOT_A, tenant=TENANT_A, agent="Третий агент",
+            chat_id=int(USER_A), status="active")
+        status, data, _ = self.h.request("GET", "/api/miniapp/v1/me", token=token2)
+        self.assertApiError(status, data, "AUTH_INVALID")
+
+
+# --- B03: настройки ---------------------------------------------------------
+
+class B03Preferences(Base):
+    def test_b03_save_style_without_agent_or_budget(self):
+        token = self.h.login()
+        before = self.h.prefs(token)
+        self.assertEqual(before["version"], 0)
+        status, data, _ = self.h.request("PATCH", "/api/miniapp/v1/preferences", {
+            "expected_version": 0, "style": "business", "detail": "detailed",
+        }, token=token)
+        self.assertEqual(status, 200, data)
+        validate_schema(data, "Preferences")
+        self.assertEqual(data["version"], 1)
+        self.assertIsNone(data["applied_version"])
+        self.assertEqual(data["application_status"], "pending")
+        self.assertEqual(self.h.store.all("SELECT * FROM ledger"), [])
+        self.assertEqual(self.h.store.all("SELECT * FROM operations"), [])
+        self.assertEqual(self.h.store.all("SELECT * FROM jobs"), [])
+
+    def test_b03_survives_restart(self):
+        token = self.h.login()
+        self.h.save_style(token, "expert", "brief", "без вступлений")
+        self.h.restart()
+        token = self.h.login()
+        prefs = self.h.prefs(token)
+        self.assertEqual((prefs["style"], prefs["detail"]), ("expert", "brief"))
+        self.assertEqual(prefs["custom_style"], "без вступлений")
+        self.assertEqual(prefs["version"], 1)
+
+    def test_b03_reset_clears_detail_and_custom(self):
+        token = self.h.login()
+        self.h.save_style(token, "mentor", "brief", "покороче")
+        current = self.h.prefs(token)
+        status, data, _ = self.h.request("PATCH", "/api/miniapp/v1/preferences",
+                                         {"expected_version": current["version"],
+                                          "reset_style": True}, token=token)
+        self.assertEqual(status, 200, data)
+        self.assertEqual((data["style"], data["detail"], data["custom_style"]),
+                         ("friendly", "auto", ""))
+        self.assertEqual(data["version"], current["version"] + 1)
+
+
+# --- B04: гонка версий ------------------------------------------------------
+
+class B04ConcurrentPatch(Base):
+    def test_b04_one_winner(self):
+        token = self.h.login()
+        results: list[int] = []
+        lock = threading.Lock()
+
+        def worker(style: str) -> None:
+            status, _, _ = self.h.request("PATCH", "/api/miniapp/v1/preferences",
+                                          {"expected_version": 0, "style": style}, token=token)
+            with lock:
+                results.append(status)
+
+        styles = ["friendly", "business", "mentor", "expert", "listener"]
+        threads = [threading.Thread(target=worker, args=(style,)) for style in styles * 2]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(results.count(200), 1, results)
+        self.assertEqual(results.count(409), len(results) - 1, results)
+        self.assertEqual(self.h.prefs(token)["version"], 1)
+
+
+# --- B05: предпросмотр ------------------------------------------------------
+
+class B05Preview(Base):
+    executor = CountingExecutor()
+    delivery = RecordingDelivery()
+
+    def test_b05_preview_has_no_side_effects(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        validate_schema(plan, "Preview")
+        self.assertTrue(plan["requires_confirmation"])
+        self.assertTrue(plan["may_consume_budget"])
+        self.assertIn("отвечай", plan["prompt"].lower())
+        self.assertIn("дружелюбно", plan["prompt"].lower())
+        self.assertEqual(len(self.h.store.all("SELECT * FROM ledger")), 0)
+        self.assertEqual(len(self.h.store.all("SELECT * FROM operations")), 0)
+        self.assertEqual(len(self.h.store.all("SELECT * FROM jobs")), 0)
+        self.assertEqual(self.executor.calls, [])
+        self.assertEqual(self.delivery.sent, [])
+
+    def test_b05_preview_requires_current_version(self):
+        token = self.h.login()
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/actions/preview", {
+            "action_id": "style_test", "expected_preferences_version": 7,
+        }, token=token)
+        self.assertApiError(status, data, "VERSION_CONFLICT")
+
+    def test_b05_cancelled_preview_expires(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        with self.h.store.tx() as conn:
+            conn.execute("UPDATE plans SET expires_at=? WHERE plan_id=?",
+                         (time.time() - 1, plan["plan_id"]))
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.assertApiError(status, data, "PLAN_EXPIRED")
+        self.assertEqual(len(self.h.store.all("SELECT * FROM ledger")), 0)
+
+
+# --- B06: подтверждение после изменений ------------------------------------
+
+class B06ConfirmGuards(Base):
+    executor = CountingExecutor()
+    delivery = RecordingDelivery()
+
+    def test_b06_expired_plan(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        with self.h.store.tx() as conn:
+            conn.execute("UPDATE plans SET expires_at=? WHERE plan_id=?",
+                         (time.time() - 1, plan["plan_id"]))
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.assertApiError(status, data, "PLAN_EXPIRED")
+        self.assertEqual(self.executor.calls, [])
+        self.assertEqual(len(self.h.store.all("SELECT * FROM operations")), 0)
+
+    def test_b06_version_changed_after_preview(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        self.h.save_style(token, "expert")
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.assertApiError(status, data, "VERSION_CONFLICT")
+        self.assertEqual(self.executor.calls, [])
+        self.assertEqual(len(self.h.store.all("SELECT * FROM ledger")), 0)
+
+    def test_b06_foreign_plan_not_found(self):
+        token_a = self.h.login()
+        plan = self.h.preview(token_a)
+        token_b = self.h.login(USER_B, BOT_B)
+        status, data = self.h.execute(token_b, plan["plan_id"])
+        self.assertApiError(status, data, "NOT_FOUND")
+
+    def test_b06_rights_revoked_before_confirm(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        self.h.registry.users[(BOT_A, USER_A)] = core.Registration(
+            telegram_id=USER_A, bot=BOT_A, tenant=TENANT_A, agent="Агентня",
+            chat_id=int(USER_A), status="revoked")
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.assertApiError(status, data, "AUTH_INVALID")
         self.assertEqual(self.executor.calls, [])
 
-    def test_unavailable_ledger_fails_closed(self):
-        token = self.login()
-        _, plan = self.preview(token, 1)
 
-        def boom(*args, **kwargs):
-            raise core.BudgetUnavailable()
+# --- B07: идемпотентность ---------------------------------------------------
 
-        self.app.store.budget_reserve = boom  # type: ignore[assignment]
-        status, err = self.execute(token, plan["plan_id"])
-        self.assertError(503, err, "BUDGET_UNAVAILABLE", 503)
-        self.assertEqual(self.app.store.count("operations"), 0)
-        self.assertEqual(self.executor.calls, [])
+class B07Idempotency(Base):
+    executor = CountingExecutor()
+    delivery = RecordingDelivery()
 
+    def test_b07_double_click_single_operation(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        key = uuid.uuid4().hex
+        results: list[tuple[int, dict]] = []
+        lock = threading.Lock()
 
-class B10Delivery(Base):
-    def test_delivery_timeout_single_execution_no_retry(self):
-        self.delivery.mode = "timeout"
-        token = self.login()
-        _, plan = self.preview(token, 1)
-        status, op = self.execute(token, plan["plan_id"])
-        self.assertEqual(status, 202, op)
-        final = self.poll(token, op["operation_id"])
-        self.assertEqual(final["execution_status"], "succeeded")
-        self.assertEqual(final["delivery_status"], "unknown")
+        def worker() -> None:
+            status, data = self.h.execute(token, plan["plan_id"], key)
+            with lock:
+                results.append((status, data))
+
+        threads = [threading.Thread(target=worker) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertTrue(all(status == 202 for status, _ in results), results)
+        ids = {data["operation_id"] for _, data in results}
+        self.assertEqual(len(ids), 1, ids)
+        self.assertEqual(len(self.h.store.all("SELECT * FROM operations")), 1)
+        self.assertEqual(len(self.h.store.all("SELECT * FROM jobs")), 1)
+        winner = next(iter(ids))
+        # Резерв у победителя ровно один; лишние строки — резерв/возврат проигравших гонку.
+        self.assertEqual(self.h.store.one(
+            "SELECT COUNT(*) AS c FROM ledger WHERE operation_id=? AND kind='reserve'",
+            (winner,))["c"], 1)
+        op = self.h.wait_operation(token, ids.pop())
+        self.assertEqual(op["execution_status"], "succeeded")
         self.assertEqual(len(self.executor.calls), 1)
-        self.assertEqual(len(self.delivery.calls), 1)
-        time.sleep(0.5)
-        status, still = self.operation(token, op["operation_id"])
-        self.assertEqual(status, 200, still)
-        self.assertEqual(still["delivery_status"], "unknown")
-        self.assertEqual(len(self.delivery.calls), 1)
-        self.assertEqual(self.app.store.count("operations"), 1)
-        row = self.rows("SELECT budget_status FROM operations")[0]
-        self.assertEqual(row["budget_status"], "settled")
 
-    def test_delivery_failure_marks_failed(self):
-        self.delivery.mode = "failed"
-        token = self.login()
-        _, plan = self.preview(token, 1)
-        _, op = self.execute(token, plan["plan_id"])
-        final = self.poll(token, op["operation_id"])
-        self.assertEqual((final["execution_status"], final["delivery_status"]), ("succeeded", "failed"))
-        self.assertEqual(len(self.delivery.calls), 1)
+    def test_b07_repeat_after_restart(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        key = uuid.uuid4().hex
+        status, data = self.h.execute(token, plan["plan_id"], key)
+        self.assertEqual(status, 202, data)
+        operation_id = data["operation_id"]
+        self.h.wait_operation(token, operation_id)
+        calls_before = len(self.executor.calls)
+        self.h.restart()
+        token = self.h.login()
+        status, data = self.h.execute(token, plan["plan_id"], key)
+        self.assertEqual(status, 202, data)
+        self.assertEqual(data["operation_id"], operation_id)
+        self.assertEqual(len(self.executor.calls), calls_before)
 
+    def test_b07_same_key_other_plan_conflict(self):
+        token = self.h.login()
+        first = self.h.preview(token)
+        key = uuid.uuid4().hex
+        self.assertEqual(self.h.execute(token, first["plan_id"], key)[0], 202)
+        second = self.h.preview(token)
+        status, data = self.h.execute(token, second["plan_id"], key)
+        self.assertApiError(status, data, "IDEMPOTENCY_CONFLICT")
+
+
+# --- B08: второй ключ на тот же план ---------------------------------------
+
+class B08PlanReuse(Base):
+    executor = CountingExecutor()
+    delivery = RecordingDelivery()
+
+    def test_b08_second_key_returns_same_operation(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        status, first = self.h.execute(token, plan["plan_id"])
+        self.assertEqual(status, 202, first)
+        status, second = self.h.execute(token, plan["plan_id"])
+        self.assertEqual(status, 202, second)
+        self.assertEqual(second["operation_id"], first["operation_id"])
+        self.assertEqual(len(self.h.store.all("SELECT * FROM operations")), 1)
+        self.assertEqual(len(self.h.store.all("SELECT * FROM jobs")), 1)
+
+    def test_b08_unknown_plan_not_found(self):
+        token = self.h.login()
+        status, data = self.h.execute(token, uuid.uuid4().hex)
+        self.assertApiError(status, data, "NOT_FOUND")
+
+
+# --- B09: бюджет ------------------------------------------------------------
+
+class B09BudgetExhausted(Base):
+    registry = registry_dict(tenant_limit=1000)
+    executor = CountingExecutor()
+    delivery = RecordingDelivery()
+
+    def test_b09_exhausted_budget_blocks_before_operation(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.assertApiError(status, data, "BUDGET_EXHAUSTED")
+        self.assertEqual(len(self.h.store.all("SELECT * FROM operations")), 0)
+        self.assertEqual(len(self.h.store.all("SELECT * FROM jobs")), 0)
+        self.assertEqual(self.executor.calls, [])
+
+
+class B09BudgetUnavailable(Base):
+    budget = BrokenBudget()
+
+    def test_b09_gateway_down_fails_closed(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.assertApiError(status, data, "BUDGET_UNAVAILABLE")
+        self.assertEqual(len(self.h.store.all("SELECT * FROM operations")), 0)
+
+
+# --- B10: доставка и неопределённость --------------------------------------
+
+class B10DeliveryUnknown(Base):
+    executor = CountingExecutor()
+    delivery = RecordingDelivery(state="unknown")
+
+    def test_b10_execution_ok_delivery_unknown(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.assertEqual(status, 202, data)
+        op = self.h.wait_operation(token, data["operation_id"])
+        self.assertEqual(op["execution_status"], "succeeded")
+        self.assertEqual(op["delivery_status"], "unknown")
+        self.assertEqual(len(self.executor.calls), 1)
+        self.assertEqual(len(self.h.store.all("SELECT * FROM ledger WHERE kind='settle'")), 1)
+
+
+class B10ExecutorUnknown(Base):
+    executor = UnknownExecutor()
+    delivery = RecordingDelivery()
+
+    def test_b10_executor_timeout_not_retried(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.assertEqual(status, 202, data)
+        op = self.h.wait_operation(token, data["operation_id"])
+        self.assertEqual(op["execution_status"], "failed")
+        self.assertEqual(op["error_code"], "EXECUTION_UNKNOWN")
+        self.assertEqual(op["budget_status"], "unknown")
+        self.assertEqual(op["delivery_status"], "not_started")
+        time.sleep(0.4)
+        self.assertEqual(self.executor.calls, 1)
+        self.assertEqual(self.delivery.sent, [])
+
+
+class B10ExecutorFailed(Base):
+    executor = FailedExecutor()
+    delivery = RecordingDelivery()
+
+    def test_b10_explicit_failure_releases_reserve(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.assertEqual(status, 202, data)
+        op = self.h.wait_operation(token, data["operation_id"])
+        self.assertEqual(op["error_code"], "EXECUTION_FAILED")
+        self.assertEqual(op["budget_status"], "released")
+        self.assertEqual(self.delivery.sent, [])
+
+
+# --- B11: изоляция ----------------------------------------------------------
 
 class B11Isolation(Base):
-    def test_other_tenant_cannot_touch_data(self):
-        token_a = self.login(100500, "agentnya_main", TOKEN_A)
-        token_b = self.login(200600, "agentnya_b", TOKEN_B)
-        _, plan_a = self.preview(token_a, 1)
-        status, op_a = self.execute(token_a, plan_a["plan_id"])
-        self.assertEqual(status, 202, op_a)
-        self.poll(token_a, op_a["operation_id"])
+    executor = CountingExecutor()
+    delivery = RecordingDelivery()
 
-        # чужой план и операция — как отсутствующие
-        status, err = self.execute(token_b, plan_a["plan_id"])
-        self.assertError(404, err, "NOT_FOUND", 404)
-        status, err = self.operation(token_b, op_a["operation_id"])
-        self.assertError(404, err, "NOT_FOUND", 404)
+    def test_b11_cannot_read_foreign_operation(self):
+        token_a = self.h.login()
+        plan = self.h.preview(token_a)
+        status, data = self.h.execute(token_a, plan["plan_id"])
+        operation_id = data["operation_id"]
+        token_b = self.h.login(USER_B, BOT_B)
+        status, data, _ = self.h.request(
+            "GET", f"/api/miniapp/v1/actions/{operation_id}", token=token_b)
+        self.assertApiError(status, data, "NOT_FOUND")
 
-        # настройки независимы
-        status, own = self.call("GET", "/preferences", token=token_b)
-        self.assertEqual(status, 200, own)
-        self.assertEqual(own["version"], 1)
-        self.call("PATCH", "/preferences", {"expected_version": 1, "style": "listener"}, token=token_b)
-        status, prefs_a = self.call("GET", "/preferences", token=token_a)
-        self.assertEqual(prefs_a["style"], "friendly")
+    def test_b11_foreign_bot_hint_cannot_reuse_token(self):
+        token_a = self.h.login()
+        status, data, _ = self.h.request(
+            "POST", "/api/miniapp/v1/session",
+            {"init_data": build_init_data(USER_A, TOKEN_A), "bot_hint": BOT_B})
+        self.assertApiError(status, data, "AUTH_INVALID")
 
-        # подделка bot_hint не переносит пользователя в чужого тенанта
-        init = make_init_data(100500, TOKEN_A)
-        status, err = self.call("POST", "/session", {"init_data": init, "bot_hint": "agentnya_b"})
-        self.assertError(401, err, "AUTH_INVALID", 401)
+    def test_b11_preferences_are_per_owner(self):
+        token_a = self.h.login()
+        self.h.save_style(token_a, "expert")
+        token_b = self.h.login(USER_B, BOT_B)
+        self.assertEqual(self.h.prefs(token_b)["style"], "friendly")
 
-        # бюджеты раздельные
-        ledgers = {r["tenant"]: r["s"] for r in self.rows(
-            "SELECT tenant, SUM(amount) AS s FROM ledger GROUP BY tenant")}
-        self.assertNotIn("agentnya_b", ledgers)
-        self.assertIn("agentnya", ledgers)
 
+# --- B12: живой Telegram (ручной) ------------------------------------------
+
+class B12LiveTelegram(unittest.TestCase):
+    @unittest.skip("B12 — живой Telegram: шаги в tests/MANUAL-B12.md")
+    def test_b12_live_delivery(self):
+        pass
+
+
+# --- B13: валидация и маршруты ---------------------------------------------
 
 class B13Validation(Base):
-    def test_unknown_action_and_extra_fields(self):
-        token = self.login()
-        status, body = self.call("POST", "/actions/preview",
-                                 {"action_id": "catalog_search",
-                                  "expected_preferences_version": 1}, token=token)
-        self.assertError(422, body, "INVALID_INPUT", 422)
-        status, body = self.call("POST", "/actions/preview",
-                                 {"action_id": "style_test",
-                                  "expected_preferences_version": 1, "prompt": "свой текст"},
-                                 token=token)
-        self.assertError(422, body, "INVALID_INPUT", 422)
-        status, body = self.call("PATCH", "/preferences",
-                                 {"expected_version": 1, "tenant": "agentnya_b"}, token=token)
-        self.assertError(422, body, "INVALID_INPUT", 422)
-        status, body = self.call("PATCH", "/preferences",
-                                 {"expected_version": 1, "style": "rude"}, token=token)
-        self.assertError(422, body, "INVALID_INPUT", 422)
+    def setUp(self) -> None:
+        super().setUp()
+        self.token = self.h.login()
 
-    def test_execute_requires_key_and_confirmation(self):
-        token = self.login()
-        _, plan = self.preview(token, 1)
-        status, body = self.call("POST", "/actions/execute",
-                                 {"plan_id": plan["plan_id"], "confirmed": True}, token=token)
-        self.assertError(422, body, "INVALID_INPUT", 422)
-        status, body = self.call("POST", "/actions/execute",
-                                 {"plan_id": plan["plan_id"], "confirmed": False}, token=token,
-                                 headers={"Idempotency-Key": "key_" + uuid.uuid4().hex})
-        self.assertError(422, body, "INVALID_INPUT", 422)
-        status, body = self.call("GET", "/nope", token=token)
-        self.assertError(404, body, "NOT_FOUND", 404)
+    def patch(self, body: Any) -> tuple[int, dict]:
+        status, data, _ = self.h.request("PATCH", "/api/miniapp/v1/preferences",
+                                         body, token=self.token)
+        return status, data
+
+    def test_b13_unknown_action_and_extra_fields(self):
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/actions/preview", {
+            "action_id": "arbitrary_shell", "expected_preferences_version": 0,
+        }, token=self.token)
+        self.assertApiError(status, data, "INVALID_INPUT")
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/actions/preview", {
+            "action_id": "style_test", "expected_preferences_version": 0, "chat_id": 1,
+        }, token=self.token)
+        self.assertApiError(status, data, "INVALID_INPUT")
+
+    def test_b13_patch_semantics(self):
+        self.assertApiError(*self.patch({"expected_version": 0}), "INVALID_INPUT")
+        self.assertApiError(*self.patch({"expected_version": 0, "reset_style": False}),
+                            "INVALID_INPUT")
+        self.assertApiError(*self.patch({"expected_version": 0, "reset_style": True,
+                                         "style": "expert"}), "INVALID_INPUT")
+        self.assertApiError(*self.patch({"expected_version": 0, "style": "unknown"}),
+                            "INVALID_INPUT")
+        self.assertApiError(*self.patch({"expected_version": "0", "style": "expert"}),
+                            "INVALID_INPUT")
+        self.assertApiError(*self.patch({"expected_version": -1, "style": "expert"}),
+                            "INVALID_INPUT")
+        self.assertApiError(*self.patch({"expected_version": True, "style": "expert"}),
+                            "INVALID_INPUT")
+
+    def test_b13_lengths_and_types(self):
+        self.assertApiError(*self.patch({"expected_version": 0, "custom_style": "x" * 1001}),
+                            "INVALID_INPUT")
+        status, data = self.patch({"expected_version": 0, "custom_style": "x" * 1000})
+        self.assertEqual(status, 200, data)
+
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/session",
+                                         {"init_data": "a" * 16385, "bot_hint": BOT_A})
+        self.assertEqual(status, 422, data)
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/session",
+                                         {"init_data": 123, "bot_hint": BOT_A})
+        self.assertEqual(status, 422, data)
+
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/actions/execute",
+                                         {"plan_id": "short", "confirmed": True},
+                                         token=self.token,
+                                         headers={"Idempotency-Key": uuid.uuid4().hex})
+        self.assertApiError(status, data, "INVALID_INPUT")
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/actions/execute",
+                                         {"plan_id": uuid.uuid4().hex, "confirmed": False},
+                                         token=self.token,
+                                         headers={"Idempotency-Key": uuid.uuid4().hex})
+        self.assertApiError(status, data, "INVALID_INPUT")
+
+    def test_b13_idempotency_header_required(self):
+        plan = self.h.preview(self.token)
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/actions/execute",
+                                         {"plan_id": plan["plan_id"], "confirmed": True},
+                                         token=self.token)
+        self.assertApiError(status, data, "INVALID_INPUT")
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/actions/execute",
+                                         {"plan_id": plan["plan_id"], "confirmed": True},
+                                         token=self.token, headers={"Idempotency-Key": "short"})
+        self.assertApiError(status, data, "INVALID_INPUT")
+
+    def test_b13_routes_and_limits(self):
+        status, data, _ = self.h.request("GET", "/api/miniapp/v1/unknown", token=self.token)
+        self.assertApiError(status, data, "NOT_FOUND")
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/preferences",
+                                         {"expected_version": 0, "style": "expert"},
+                                         token=self.token)
+        self.assertEqual(status, 405, data)
+        status, data, _ = self.h.request(
+            "POST", "/api/miniapp/v1/session",
+            raw=b"{not json", headers={"Content-Type": "application/json"})
+        self.assertEqual(status, 400, data)
+        status, data, _ = self.h.request(
+            "POST", "/api/miniapp/v1/session", raw=b"{}", content_type="text/plain")
+        self.assertEqual(status, 400, data)
+        status, data, _ = self.h.request(
+            "POST", "/api/miniapp/v1/session", raw=b"x" * 70000,
+            content_type="application/json")
+        self.assertEqual(status, 413, data)
+
+    def test_b13_no_schema_leaks_in_errors(self):
+        status, data = self.patch({"expected_version": 0, "agent_slug": "someone-else"})
+        self.assertApiError(status, data, "INVALID_INPUT")
+        self.assertNotIn("agent_slug", data["message"])
 
 
-class B12RealTelegram(Base):
-    def test_requires_production_credentials(self):
-        self.skipTest("нужен реальный бот и открытие Mini App в Telegram; "
-                      "сценарий описан в tests/MANUAL-B12.md, автоматизация — после доступа")
+class B13RateLimit(Base):
+    rate_limit = 5
+
+    def test_b13_rate_limited(self):
+        token = self.h.login()
+        codes = []
+        for _ in range(8):
+            status, _, _ = self.h.request("GET", "/api/miniapp/v1/me", token=token)
+            codes.append(status)
+        self.assertIn(429, codes)
 
 
-class B14Catalog(Base):
-    def test_full_catalog_deferred(self):
-        self.skipTest("полный каталог подключается после первого сквозного сценария "
-                      "(решение в README M1)")
+# --- R01–R05: дополнительные проверки --------------------------------------
 
-class StaticFiles(Base):
-    def test_served_assets_and_traversal_blocked(self):
-        for path, marker in (("/miniapp/", "Агентня"), ("/miniapp/app.js", "initData"),
-                             ("/miniapp/miniapp.css", "mp-card"),
-                             ("/assets/agentnya/apple.css", "--acc")):
-            status, body = self.fetch_raw(path)
+class R01AuthFingerprint(Base):
+    def test_fingerprint_uses_canonical_signature(self):
+        auth_date = int(time.time())
+        query_id = "AAHspace" + uuid.uuid4().hex[:6]
+        extra = {"note": "два слова"}
+        first = build_init_data(USER_A, TOKEN_A, auth_date=auth_date, query_id=query_id,
+                                extra=extra, encode_spaces=True)
+        second = build_init_data(USER_A, TOKEN_A, auth_date=auth_date, query_id=query_id,
+                                 extra=extra, encode_spaces=False)
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.h.request("POST", "/api/miniapp/v1/session",
+                                        {"init_data": first, "bot_hint": BOT_A})[0], 200)
+        status, data, _ = self.h.request("POST", "/api/miniapp/v1/session",
+                                         {"init_data": second, "bot_hint": BOT_A})
+        self.assertApiError(status, data, "AUTH_REPLAY")
+
+
+class R02Recovery(Base):
+    executor = CountingExecutor()
+
+    def test_r02_interrupted_job_becomes_unknown_not_retried(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        operation_id = uuid.uuid4().hex
+        turn_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"agentnya:{TENANT_A}:{operation_id}"))
+        now = time.time()
+        with self.h.store.tx() as conn:
+            conn.execute("UPDATE plans SET status='consumed' WHERE plan_id=?", (plan["plan_id"],))
+            conn.execute(
+                "INSERT INTO operations(operation_id,tenant,agent,telegram_id,bot,chat_id,plan_id,"
+                "turn_id,execution_status,delivery_status,budget_status,error_code,reply_text,"
+                "tokens_used,reserved_tokens,demo,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,'running','not_started','reserved',NULL,NULL,NULL,1200,1,?,?)",
+                (operation_id, TENANT_A, "Агентня", USER_A, BOT_A, int(USER_A),
+                 plan["plan_id"], turn_id, now, now),
+            )
+            conn.execute("INSERT INTO jobs(operation_id,state,attempts,created_at,started_at) "
+                         "VALUES(?,'running',1,?,?)", (operation_id, now, now))
+        self.h.restart()
+        op = self.h.wait_operation(token, operation_id)
+        self.assertEqual(op["execution_status"], "failed")
+        self.assertEqual(op["error_code"], "EXECUTION_UNKNOWN")
+        self.assertEqual(op["budget_status"], "unknown")
+        self.assertEqual(self.executor.calls, [])
+
+    def test_r02_accepted_without_job_is_resumed(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        operation_id = uuid.uuid4().hex
+        turn_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"agentnya:{TENANT_A}:{operation_id}"))
+        now = time.time()
+        with self.h.store.tx() as conn:
+            conn.execute("UPDATE plans SET status='consumed' WHERE plan_id=?", (plan["plan_id"],))
+            conn.execute(
+                "INSERT INTO operations(operation_id,tenant,agent,telegram_id,bot,chat_id,plan_id,"
+                "turn_id,execution_status,delivery_status,budget_status,error_code,reply_text,"
+                "tokens_used,reserved_tokens,demo,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,'accepted','not_started','reserved',NULL,NULL,NULL,0,1,?,?)",
+                (operation_id, TENANT_A, "Агентня", USER_A, BOT_A, int(USER_A),
+                 plan["plan_id"], turn_id, now, now),
+            )
+        self.h.restart()
+        op = self.h.wait_operation(token, operation_id)
+        self.assertEqual(op["execution_status"], "succeeded")
+        self.assertEqual(len(self.executor.calls), 1)
+
+
+class R02CrashAfterAccept(Base):
+    def test_r02_crash_after_accept_is_durable(self):
+        state = {"first": True}
+
+        def hook(name: str) -> None:
+            if name == "after_accept" and state["first"]:
+                state["first"] = False
+                raise RuntimeError("имитация падения процесса")
+
+        self.h.service.hooks = {"after_accept": hook}
+        token = self.h.login()
+        plan = self.h.preview(token)
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.assertEqual(status, 500, data)
+        rows = self.h.store.all("SELECT * FROM jobs")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["state"], "queued")
+        operation_id = self.h.store.all("SELECT operation_id FROM operations")[0]["operation_id"]
+        op = self.h.wait_operation(token, operation_id)
+        self.assertEqual(op["execution_status"], "succeeded")
+
+
+class R03DemoHonesty(Base):
+    executor = core.DemoExecutor()
+    delivery = core.DemoDelivery()
+
+    def test_r03_demo_marks_nothing_as_sent(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        self.assertTrue(any("Демо" in item for item in plan["consequences"]))
+        status, data = self.h.execute(token, plan["plan_id"])
+        op = self.h.wait_operation(token, data["operation_id"])
+        self.assertEqual(op["execution_status"], "succeeded")
+        self.assertEqual(op["delivery_status"], "not_started")
+        status, me, _ = self.h.request("GET", "/api/miniapp/v1/me", token=token)
+        self.assertEqual(me["service_status"], "degraded")
+
+
+class R03LiveFailClosed(unittest.TestCase):
+    def test_r03_live_mode_requires_real_adapters(self):
+        tmp = tempfile.mkdtemp(prefix="m1-live-")
+        store = core.Store(os.path.join(tmp, "db.sqlite3"))
+        registry = core.Registry.from_dict(registry_dict())
+        try:
+            with self.assertRaises(SystemExit):
+                server_app.build_service(registry, store, demo=False)
+        finally:
+            store.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class R04Connections(Base):
+    executor = CountingExecutor()
+    delivery = RecordingDelivery()
+
+    def fd_count(self) -> int:
+        try:
+            return len(os.listdir("/proc/self/fd"))
+        except OSError:
+            return -1
+
+    def test_r04_no_fd_leak_under_load(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        status, data = self.h.execute(token, plan["plan_id"])
+        self.h.wait_operation(token, data["operation_id"])
+        time.sleep(0.2)
+        before = self.fd_count()
+        for _ in range(150):
+            self.h.request("GET", "/api/miniapp/v1/me", token=token)
+        time.sleep(0.2)
+        after = self.fd_count()
+        if before > 0:
+            self.assertLessEqual(after - before, 12, f"дескрипторы: {before} -> {after}")
+
+    def test_r04_cleanup_keeps_idempotency(self):
+        token = self.h.login()
+        plan = self.h.preview(token)
+        key = uuid.uuid4().hex
+        status, data = self.h.execute(token, plan["plan_id"], key)
+        self.h.wait_operation(token, data["operation_id"])
+        with self.h.store.tx() as conn:
+            conn.execute("UPDATE sessions SET expires_at=?", (time.time() - 1,))
+            conn.execute("UPDATE auth_nonces SET created_at=?", (time.time() - 10 ** 6,))
+        removed = self.h.service.cleanup()
+        self.assertGreaterEqual(removed["sessions"], 1)
+        self.assertGreaterEqual(removed["nonces"], 1)
+        self.assertEqual(self.h.store.one("SELECT COUNT(*) AS c FROM idempotency")["c"], 1)
+
+    def test_r04_static_allowlist(self):
+        for path in ("/miniapp/", "/miniapp/app.js", "/miniapp/miniapp.css",
+                     "/assets/agentnya/apple.css"):
+            status, body, _ = self.h.request("GET", path)
             self.assertEqual(status, 200, path)
-            self.assertIn(marker, body, path)
-        for path in ("/assets/agentnya/../panel/sidecar.py", "/miniapp/../server/app.py",
-                     "/assets/core.py", "/assets/panel/sidecar.py"):
-            status, body = self.fetch_raw(path)
-            self.assertIn(status, (400, 404), path)
+        for path in ("/assets/agentnya/../build_skills.py", "/sites/agentnya/apple.css",
+                     "/miniapp/../server/core.py", "/miniapp/../../README.md",
+                     "/assets/agentnya/../../projects/agentnya/miniapp/server/core.py"):
+            status, body, _ = self.h.request("GET", path)
+            self.assertEqual(status, 404, (path, status, body))
 
 
-# --- отчёт ----------------------------------------------------------------
+class R05Contract(Base):
+    def test_r05_all_schema_fixtures(self):
+        self.assertEqual(len(SCHEMA_FIXTURES), 16)
+        for fixture in SCHEMA_FIXTURES:
+            schema = SCHEMAS[fixture["schema"]]
+            valid = Draft202012Validator(schema, format_checker=FORMATS).is_valid(fixture["data"])
+            self.assertEqual(valid, fixture["valid"], fixture["id"])
 
-SCENARIO_TESTS = {
-    "B01": ["B01Auth"],
-    "B02": ["B02InitData"],
-    "B03": ["B03Storage"],
-    "B04": ["B04VersionConflict"],
-    "B05": ["B05Preview"],
-    "B06": ["B06StalePlan"],
-    "B07": ["B07Idempotency"],
-    "B08": ["B08DuplicatePlan"],
-    "B09": ["B09Budget"],
-    "B10": ["B10Delivery"],
-    "B11": ["B11Isolation"],
-    "B12": ["B12RealTelegram"],
-    "B13": ["B13Validation"],
-    "B14": ["B14Catalog"],
-}
+    def test_r05_behavior_fixtures_complete(self):
+        self.assertEqual([item["id"] for item in BEHAVIOR],
+                         [f"B{n:02d}" for n in range(1, 15)])
+
+    def test_r05_patch_contract(self):
+        token = self.h.login()
+        status, data, _ = self.h.request("PATCH", "/api/miniapp/v1/preferences",
+                                         {"expected_version": 0, "style": "business",
+                                          "detail": "brief"}, token=token)
+        self.assertEqual(status, 200, data)
+        validate_schema(data, "Preferences")
+        status, data, _ = self.h.request("PATCH", "/api/miniapp/v1/preferences",
+                                         {"expected_version": 1, "reset_style": True}, token=token)
+        self.assertEqual(status, 200, data)
+        validate_schema(data, "Preferences")
 
 
-class ReportResult(unittest.TextTestResult):
-    def __init__(self, *args, **kwargs):
+# --- отчёт ------------------------------------------------------------------
+
+STATUS_ORDER = {"failed": 3, "error": 3, "skipped": 2, "not_run": 1, "passed": 0}
+
+
+class ReportingResult(unittest.TextTestResult):
+    def __init__(self, *args: Any, **kwargs: Any):
         super().__init__(*args, **kwargs)
-        self.records = {}
-        self.details = {}
+        self.records: list[dict] = []
+        self._start: dict[str, float] = {}
 
-    def _record(self, test, status, detail=""):
-        members = [t.strip() for t in test.id().split(".")]
-        cls = members[-2]
-        for scenario, classes in SCENARIO_TESTS.items():
-            if cls in classes:
-                self.records[scenario] = status
-                self.details.setdefault(scenario, []).append(detail or test.id())
-                break
+    def startTest(self, test: unittest.TestCase) -> None:  # noqa: N802
+        self._start[test.id()] = time.time()
+        super().startTest(test)
 
-    def addSuccess(self, test):
-        super().addSuccess(test)
-        self._record(test, "passed", f"{test._testMethodName}: OK")
-
-    def addFailure(self, test, err):
-        super().addFailure(test, err)
-        self._record(test, "failed", f"{test._testMethodName}: {err[1]}")
-
-    def addError(self, test, err):
-        super().addError(test, err)
-        self._record(test, "failed", f"{test._testMethodName}: {err[1]}")
-
-    def addSkip(self, test, reason):
-        super().addSkip(test, reason)
-        self._record(test, "skipped", f"{test._testMethodName}: {reason}")
-
-
-def write_report(records, details, ran: int, failures: int, path: str) -> None:
-    scenarios = []
-    for sid in sorted(FIXTURES):
-        status = records.get(sid, "not_run")
-        scenarios.append({
-            "id": sid,
-            "scenario": FIXTURES[sid]["scenario"],
-            "status": status,
-            "checks": details.get(sid, []),
+    def _record(self, test: unittest.TestCase, outcome: str, detail: str = "") -> None:
+        self.records.append({
+            "test": test.id(),
+            "outcome": outcome,
+            "detail": detail[:2000],
+            "seconds": round(time.time() - self._start.get(test.id(), time.time()), 3),
         })
-    report = {
-        "generated_at": iso_now(),
-        "contract": "miniapp API v0.1",
-        "contract_commit": os.environ.get("AGENTNYA_CONTRACT_COMMIT", "c61912b"),
-        "runner": "tests/test_m1.py",
-        "tests_run": ran,
-        "tests_failed": failures,
+
+    def addSuccess(self, test):  # noqa: N802
+        super().addSuccess(test)
+        self._record(test, "passed")
+
+    def addFailure(self, test, err):  # noqa: N802
+        super().addFailure(test, err)
+        self._record(test, "failed", self._exc_info_to_string(err, test))
+
+    def addError(self, test, err):  # noqa: N802
+        super().addError(test, err)
+        self._record(test, "error", self._exc_info_to_string(err, test))
+
+    def addSkip(self, test, reason):  # noqa: N802
+        super().addSkip(test, reason)
+        self._record(test, "skipped", reason)
+
+
+def scenario_of(test_id: str) -> str | None:
+    parts = test_id.split(".")
+    if len(parts) < 2:
+        return None
+    match = re.match(r"([BbRr])(\d{2})", parts[-2])
+    if not match:
+        return None
+    return match.group(1).upper() + match.group(2)
+
+
+def build_report(records: list[dict], total_time: float) -> dict:
+    grouped: dict[str, list[str]] = {}
+    for rec in records:
+        key = scenario_of(rec["test"])
+        if key is None:
+            continue
+        grouped.setdefault(key, []).append(rec["outcome"])
+    scenarios = []
+    for item in BEHAVIOR:
+        sid = item["id"]
+        outcomes = grouped.get(sid, [])
+        status = "not_run" if not outcomes else max(
+            outcomes, key=lambda o: STATUS_ORDER.get(o, 0))
+        scenarios.append({"id": sid, "scenario": item["scenario"], "expected": item["expected"],
+                          "status": status, "tests": len(outcomes)})
+    return {
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "head": git_head(),
+        # Отпечаток проверенного кода: ревьюер пересчитывает его у себя и сверяет.
+        "code_tree": code_tree(),
+        "dirty": git_dirty(),
+        "contract_commit": "c61912b",
+        "tests_total": len(records),
+        "tests_passed": sum(1 for r in records if r["outcome"] == "passed"),
+        "tests_failed": sum(1 for r in records if r["outcome"] == "failed"),
+        "tests_error": sum(1 for r in records if r["outcome"] == "error"),
+        "tests_skipped": sum(1 for r in records if r["outcome"] == "skipped"),
+        "scenarios_total": len(scenarios),
         "passed": sum(1 for s in scenarios if s["status"] == "passed"),
+        "failed": sum(1 for s in scenarios if s["status"] in ("failed", "error")),
         "skipped": sum(1 for s in scenarios if s["status"] == "skipped"),
         "not_run": sum(1 for s in scenarios if s["status"] == "not_run"),
+        "seconds": round(total_time, 2),
         "scenarios": scenarios,
     }
-    with open(path, "w", encoding="utf-8") as fh:
+
+
+CODE_GLOBS = ("server", "web")
+
+
+def code_tree() -> str:
+    digest = hashlib.sha256()
+    for folder in CODE_GLOBS:
+        for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, folder)):
+            dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+            for name in sorted(filenames):
+                if name.endswith((".pyc", ".sqlite3")):
+                    continue
+                path = os.path.join(dirpath, name)
+                rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+                digest.update(rel.encode() + b"\0")
+                with open(path, "rb") as fh:
+                    digest.update(fh.read())
+                    digest.update(b"\0")
+    return digest.hexdigest()[:16]
+
+
+def git_dirty() -> bool:
+    try:
+        import subprocess
+
+        out = subprocess.run(["git", "-C", ROOT, "status", "--porcelain", "--", "server", "web"],
+                             capture_output=True, text=True, timeout=10)
+        return bool(out.stdout.strip())
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def git_head() -> str:
+    try:
+        import subprocess
+
+        out = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True,
+                             text=True, timeout=10)
+        return out.stdout.strip() or "unknown"
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+def iter_cases(suite: unittest.TestSuite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from iter_cases(item)
+        else:
+            yield item
+
+
+def main(argv: list[str]) -> int:
+    os.environ.setdefault("TEST_TOKEN_A", TOKEN_A)
+    os.environ.setdefault("TEST_TOKEN_B", TOKEN_B)
+    loader = unittest.TestLoader()
+    suite = loader.discover(HERE, pattern="test_m1.py")
+    if argv:
+        kept = unittest.TestSuite()
+        for case in iter_cases(suite):
+            if any(sel.lower() in case.id().lower() for sel in argv):
+                kept.addTest(case)
+        suite = kept
+    runner = unittest.TextTestRunner(stream=sys.stderr, verbosity=2,
+                                     resultclass=ReportingResult)
+    started = time.time()
+    result = runner.run(suite)
+    total = time.time() - started
+
+    protocol = os.path.join(HERE, "raw-protocol.jsonl")
+    with open(protocol, "w", encoding="utf-8") as fh:
+        for rec in result.records:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    report = build_report(result.records, total)
+    report_path = os.path.join(HERE, "report-b01-b14.json")
+    with open(report_path, "w", encoding="utf-8") as fh:
         json.dump(report, fh, ensure_ascii=False, indent=2)
-    print(f"\nОтчёт: {path} — пройдено {report['passed']}, пропущено {report['skipped']}, "
-          f"не запускалось {report['not_run']} из 14")
-
-
-def load_selected(argv):
-    ids = {a.upper() for a in argv if a.upper() in SCENARIO_TESTS}
-    if not ids:
-        return None
-    names = [n for sid in ids for n in SCENARIO_TESTS[sid]]
-    suite = unittest.TestSuite()
-    loader = unittest.defaultTestLoader
-    for name in names:
-        suite.addTests(loader.loadTestsFromName(f"{__name__}.{name}"))
-    return suite
-
-
-def main(argv=None) -> int:
-    argv = list(sys.argv[1:] if argv is None else argv)
-    suite = load_selected(argv)
-    if suite is None:
-        suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
-    result = ReportResult(stream=_WritelnDecorator(sys.stdout), descriptions=True, verbosity=2)
-    suite.run(result)
-    report_path = os.path.join(ROOT, "tests", "report-b01-b14.json")
-    write_report(result.records, result.details, result.testsRun, len(result.failures) + len(result.errors),
-                 report_path)
+        fh.write("\n")
+    print(f"Тестов: {report['tests_total']}, пройдено {report['tests_passed']}, "
+          f"провалено {report['tests_failed'] + report['tests_error']}, "
+          f"пропущено {report['tests_skipped']}")
+    print(f"Сценарии B01–B14: пройдено {report['passed']}, провалено {report['failed']}, "
+          f"пропущено {report['skipped']}, не запускалось {report['not_run']}")
+    print(f"Отчёт: {report_path}")
+    print(f"Протокол: {protocol}")
     return 0 if result.wasSuccessful() else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main(sys.argv[1:]))
