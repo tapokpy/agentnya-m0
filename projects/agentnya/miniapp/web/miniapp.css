@@ -25,10 +25,10 @@
   transition:border-color .15s,box-shadow .15s;background:#fff;font-family:inherit}
 .mp-style:hover{border-color:var(--border)}
 .mp-style:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.mp-style[aria-checked="true"]{border-color:var(--acc);box-shadow:0 0 0 3px rgba(0,113,227,.10)}
+.mp-style[aria-pressed="true"]{border-color:var(--acc);box-shadow:0 0 0 3px rgba(0,113,227,.10)}
 .mp-style__dot{flex:0 0 16px;width:16px;height:16px;border-radius:50%;
   border:1px solid var(--border);margin-top:3px;transition:.15s}
-.mp-style[aria-checked="true"] .mp-style__dot{border:5px solid var(--acc)}
+.mp-style[aria-pressed="true"] .mp-style__dot{border:5px solid var(--acc)}
 .mp-style__body{flex:1;min-width:0;display:block}
 .mp-style__name{display:block;font-weight:600;font-size:14.5px;line-height:1.35}
 .mp-style__desc{display:block;color:var(--dim);font-size:12.5px;line-height:1.4;margin-top:2px}
@@ -68,3 +68,5 @@
   .mp-sheet{align-items:center;justify-content:center;padding:24px}
   .mp-sheet__body{max-width:520px;border-radius:22px}
 }
+
+#setup-actions .mp-input{flex:1 0 100%;min-width:0}
