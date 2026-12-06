@@ -1,0 +1,15 @@
+{
+  "tenants": {
+    "agentnya": {
+      "agent_name": "Агентня",
+      "budget_tokens": 20000,
+      "actions": ["style_test"]
+    }
+  },
+  "bots": {
+    "agentnya_main": {"token_env": "AGENTNYA_BOT_TOKEN", "tenant": "agentnya"}
+  },
+  "users": {
+    "123456789": {"tenant": "agentnya", "chat_id": 123456789}
+  }
+}

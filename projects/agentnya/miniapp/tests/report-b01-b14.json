@@ -1,0 +1,137 @@
+{
+  "generated_at": "2026-12-06T01:32:55Z",
+  "contract": "miniapp API v0.1",
+  "contract_commit": "c61912b",
+  "runner": "tests/test_m1.py",
+  "tests_run": 27,
+  "tests_failed": 0,
+  "passed": 12,
+  "skipped": 2,
+  "not_run": 0,
+  "scenarios": [
+    {
+      "id": "B01",
+      "scenario": "Подлинная initData, зарегистрированный владелец, правильный bot",
+      "status": "passed",
+      "checks": [
+        "test_session_issues_server_scoped_token: OK",
+        "test_token_is_opaque_and_rejected_when_wrong: OK"
+      ]
+    },
+    {
+      "id": "B02",
+      "scenario": "Неверная подпись, чужой бот, повтор обмена, auth_date старше 300 с",
+      "status": "passed",
+      "checks": [
+        "test_bad_signature: OK",
+        "test_replay_same_init_data: OK",
+        "test_stale_auth_date: OK",
+        "test_unregistered_user_and_unknown_bot: OK",
+        "test_wrong_bot_signature: OK"
+      ]
+    },
+    {
+      "id": "B03",
+      "scenario": "Сохранение стиля и перезапуск",
+      "status": "passed",
+      "checks": [
+        "test_style_persists_without_agent_calls: OK"
+      ]
+    },
+    {
+      "id": "B04",
+      "scenario": "Одновременный PATCH с одной версией",
+      "status": "passed",
+      "checks": [
+        "test_parallel_patches_one_winner: OK"
+      ]
+    },
+    {
+      "id": "B05",
+      "scenario": "Preview, закрытие/отмена",
+      "status": "passed",
+      "checks": [
+        "test_preview_spends_nothing: OK",
+        "test_preview_with_stale_version: OK"
+      ]
+    },
+    {
+      "id": "B06",
+      "scenario": "Подтверждение после истечения/смены версии/прав",
+      "status": "passed",
+      "checks": [
+        "test_expired_plan: OK",
+        "test_rights_revoked_after_preview: OK",
+        "test_version_changed_after_preview: OK"
+      ]
+    },
+    {
+      "id": "B07",
+      "scenario": "Двойной клик, конкурентный execute, повтор после перезапуска",
+      "status": "passed",
+      "checks": [
+        "test_same_key_after_restart_and_payload_change: OK",
+        "test_same_key_single_operation: OK"
+      ]
+    },
+    {
+      "id": "B08",
+      "scenario": "Два разных ключа для одного plan_id",
+      "status": "passed",
+      "checks": [
+        "test_second_key_same_plan_returns_same_operation: OK"
+      ]
+    },
+    {
+      "id": "B09",
+      "scenario": "Бюджет исчерпан или учёт недоступен",
+      "status": "passed",
+      "checks": [
+        "test_exhausted_budget_blocks_execution: OK",
+        "test_unavailable_ledger_fails_closed: OK"
+      ]
+    },
+    {
+      "id": "B10",
+      "scenario": "LLM успешно, Telegram timeout с неопределённым результатом",
+      "status": "passed",
+      "checks": [
+        "test_delivery_failure_marks_failed: OK",
+        "test_delivery_timeout_single_execution_no_retry: OK"
+      ]
+    },
+    {
+      "id": "B11",
+      "scenario": "Чужая операция/предпочтение, подмена bot_hint",
+      "status": "passed",
+      "checks": [
+        "test_other_tenant_cannot_touch_data: OK"
+      ]
+    },
+    {
+      "id": "B12",
+      "scenario": "Успешная доставка",
+      "status": "skipped",
+      "checks": [
+        "test_requires_production_credentials: нужен реальный бот и открытие Mini App в Telegram; сценарий описан в tests/MANUAL-B12.md, автоматизация — после доступа"
+      ]
+    },
+    {
+      "id": "B13",
+      "scenario": "Неизвестный action_id/лишние поля",
+      "status": "passed",
+      "checks": [
+        "test_execute_requires_key_and_confirmation: OK",
+        "test_unknown_action_and_extra_fields: OK"
+      ]
+    },
+    {
+      "id": "B14",
+      "scenario": "Полный каталог после M1",
+      "status": "skipped",
+      "checks": [
+        "test_full_catalog_deferred: полный каталог подключается после первого сквозного сценария (решение в README M1)"
+      ]
+    }
+  ]
+}

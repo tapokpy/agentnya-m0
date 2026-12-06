@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Агентня — личный кабинет</title>
+<link rel="stylesheet" href="/assets/agentnya/apple.css">
+<link rel="stylesheet" href="/miniapp/miniapp.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body class="mp-body">
+<header class="mp-header">
+  <a class="logo" href="/" aria-label="Агентня"><i></i>Агентня</a>
+  <span class="mp-header__agent" id="agent-name">…</span>
+</header>
+
+<main class="mp-main" id="main">
+  <section class="mp-card" id="screen-loading">
+    <p class="mp-muted">Проверяем вход через Telegram…</p>
+  </section>
+
+  <section class="mp-card mp-error" id="screen-error" hidden>
+    <h2 class="mp-h2">Вход не подтверждён</h2>
+    <p class="mp-muted" id="error-text">Откройте приложение заново из чата с ботом.</p>
+    <button class="btn" id="btn-reload" type="button">Открыть заново</button>
+  </section>
+
+  <section id="screen-app" hidden>
+    <div class="mp-card">
+      <div class="mp-row">
+        <div>
+          <h1 class="mp-h1">Личный кабинет</h1>
+          <p class="mp-muted" id="user-line">—</p>
+        </div>
+        <span class="pill" id="status-pill"><i></i><span id="status-text">проверка</span></span>
+      </div>
+    </div>
+
+    <div class="mp-card">
+      <h2 class="mp-h2">Стиль общения</h2>
+      <p class="mp-muted">Так агент будет отвечать вам в Telegram.</p>
+      <div class="mp-styles" id="styles" role="radiogroup" aria-label="Стиль общения"></div>
+    </div>
+
+    <div class="mp-card">
+      <h2 class="mp-h2">Детализация ответа</h2>
+      <div class="mp-seg" id="details" role="radiogroup" aria-label="Детализация"></div>
+      <label class="mp-label" for="custom-style">Особые пожелания</label>
+      <input class="mp-input" id="custom-style" maxlength="200" placeholder="Например: без вступлений, по делу">
+      <p class="note" id="prefs-note">Версия настроек: —</p>
+      <div class="mp-actions">
+        <button class="btn btn-ghost" id="btn-save" type="button">Сохранить</button>
+        <button class="btn" id="btn-preview" type="button">Проверить стиль</button>
+      </div>
+      <p class="mp-msg" id="save-msg" hidden></p>
+    </div>
+
+    <div class="mp-card" id="card-operation" hidden>
+      <h2 class="mp-h2">Тестовый запрос</h2>
+      <p class="mp-muted" id="op-state">—</p>
+      <ol class="mp-steps" id="op-steps"></ol>
+      <button class="btn btn-ghost" id="btn-again" type="button" hidden>Ещё раз</button>
+    </div>
+  </section>
+</main>
+
+<div class="mp-sheet" id="sheet" hidden>
+  <div class="mp-sheet__body">
+    <h2 class="mp-h2">Предпросмотр запроса</h2>
+    <p class="mp-muted">Ничего не выполнится, пока вы не подтвердите.</p>
+    <div class="mp-prompt" id="preview-prompt"></div>
+    <ul class="mp-list" id="preview-requirements"></ul>
+    <ul class="mp-list mp-list--warn" id="preview-consequences"></ul>
+    <p class="mp-msg" id="preview-msg" hidden></p>
+    <div class="mp-actions">
+      <button class="btn btn-ghost" id="btn-cancel" type="button">Отмена</button>
+      <button class="btn" id="btn-confirm" type="button">Подтвердить</button>
+    </div>
+  </div>
+</div>
+
+<script src="/miniapp/app.js"></script>
+</body>
+</html>
