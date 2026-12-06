@@ -113,18 +113,18 @@ def parse_session(body: Any) -> tuple[str, str]:
 
 def parse_prefs_patch(body: Any) -> dict[str, Any]:
     """Строгая семантика oneOf из контракта: reset_style XOR изменения полей."""
-    data = _obj(body, {"expected_version", "style", "detail", "custom_style", "reset_style"})
+    data = _obj(body, {"expected_version", "style", "detail", "custom_style", "emoji", "reset_style"})
     expected = _int(data.get("expected_version"), "expected_version")
     reset = data.get("reset_style")
     if reset is not None and reset is not True:
         raise bad("reset_style: допускается только true")
-    changes = [key for key in ("style", "detail", "custom_style") if key in data]
+    changes = [key for key in ("style", "detail", "custom_style", "emoji") if key in data]
     if reset is True:
         if changes:
-            raise bad("reset_style нельзя сочетать со style, detail или custom_style")
+            raise bad("reset_style нельзя сочетать с другими настройками")
         return {"expected_version": expected, "reset_style": True}
     if not changes:
-        raise bad("Нужен хотя бы один параметр: style, detail, custom_style или reset_style")
+        raise bad("Нужен хотя бы один параметр настройки")
     out: dict[str, Any] = {"expected_version": expected}
     if "style" in data:
         out["style"] = _one_of(data["style"], "style", core.STYLES)
@@ -132,6 +132,8 @@ def parse_prefs_patch(body: Any) -> dict[str, Any]:
         out["detail"] = _one_of(data["detail"], "detail", core.DETAILS)
     if "custom_style" in data:
         out["custom_style"] = _str(data["custom_style"], "custom_style", min_len=0, max_len=1000)
+    if "emoji" in data:
+        out["emoji"] = _one_of(data["emoji"], "emoji", core.EMOJI_MODES)
     return out
 
 
@@ -248,6 +250,7 @@ class MiniApp:
             "/session": {"POST"},
             "/me": {"GET"},
             "/preferences": {"GET", "PATCH"},
+            "/setup": {"GET", "POST"},
             "/actions/preview": {"POST"},
             "/actions/execute": {"POST"},
         }
@@ -267,6 +270,10 @@ class MiniApp:
         if route == "/preferences" and method == "PATCH":
             body = self._body(environ)
             return service.update_preferences(ctx, parse_prefs_patch(body)), 200
+        if route == "/setup" and method == "GET":
+            return service.setup_status(ctx), 200
+        if route == "/setup" and method == "POST":
+            return service.setup_advance(ctx, self._body(environ)), 200
         if route == "/actions/preview" and method == "POST":
             body = self._body(environ)
             return service.preview(ctx, parse_preview(body)), 200
