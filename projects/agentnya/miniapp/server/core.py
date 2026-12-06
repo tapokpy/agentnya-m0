@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -212,6 +213,8 @@ class Tenant:
     actions: tuple[str, ...]
     estimate_tokens: int
     estimate_model: str = ""
+    # Верхняя оценка выхода: панель берёт её в бронь, чтобы резерв не занижался.
+    estimate_output_tokens: int = 4000
 
 
 @dataclass(frozen=True)
@@ -270,6 +273,10 @@ class Registry:
         self._provider = provider
         self._refresh_interval = refresh_interval
         self._refreshed_at = 0.0
+        # Время последнего успешного чтения доверенного источника. Файловый реестр —
+        # сам по себе снимок, поэтому «устаревание» считается только для провайдера.
+        self._source_ok_at = time.time()
+        self.stale_after = 60.0
         self._load(raw)
 
     @classmethod
@@ -377,11 +384,19 @@ class Registry:
                 return
             try:
                 raw = provider()
-            except Exception:  # noqa: BLE001 — источник недоступен: живём на последнем снимке
+            except Exception:  # noqa: BLE001 — источник недоступен: снимок стареет
                 return
             if isinstance(raw, dict):
                 self._load(raw)
                 self._refreshed_at = now
+                self._source_ok_at = now
+
+    def stale(self, now: float | None = None) -> bool:
+        """Права нельзя менять без свежего источника: отзыв мог не доехать."""
+        if self._provider is None:
+            return False
+        now = time.time() if now is None else now
+        return now - self._source_ok_at > self.stale_after
 
 
 # --- проверка initData ------------------------------------------------------
@@ -483,7 +498,8 @@ CREATE TABLE IF NOT EXISTS operations(
   execution_status TEXT NOT NULL, delivery_status TEXT NOT NULL, budget_status TEXT NOT NULL,
   error_code TEXT, reply_text TEXT, tokens_used INTEGER, reserved_tokens INTEGER NOT NULL,
   demo INTEGER NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL,
-  usage_json TEXT, model TEXT);
+  usage_json TEXT, model TEXT, run_id TEXT);
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(
   id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL UNIQUE, state TEXT NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL, started_at REAL, finished_at REAL,
@@ -525,6 +541,22 @@ class Store:
         except BaseException:
             self._conn.close()
             raise
+
+    def bind_mode(self, mode: str) -> None:
+        """Одна база — один режим. Смешать демо-задания с живыми нельзя.
+
+        Метка пишется при первом старте; при расхождении сервис не поднимается,
+        чтобы демо-операции не выглядели как настоящие.
+        """
+        with self.tx() as conn:
+            row = conn.execute("SELECT value FROM meta WHERE key='mode'").fetchone()
+            if row is None:
+                conn.execute("INSERT INTO meta(key, value) VALUES('mode', ?)", (mode,))
+                return
+            if row["value"] != mode:
+                raise SystemExit(
+                    f"db: база создана в режиме {row['value']!r}, запуск в {mode!r} запрещён — "
+                    "возьмите отдельный файл для другого режима")
 
     @contextmanager
     def tx(self):
@@ -679,6 +711,9 @@ class ReserveRequest:
     turn_id: str
     est_tokens: int
     model: str
+    # Верхняя оценка выхода: без неё панель считает бронь только по входу и
+    # занижает её (фактический выход модели ничем не ограничен сверху).
+    est_output_tokens: int = 4000
 
 
 @dataclass(frozen=True)
@@ -701,6 +736,12 @@ class BudgetGateway:
     name = "abstract"
     configured = True
     release_supported = True
+    # Кто владеет учётом хода: Mini App ("own") или плагин budget-gate в агенте ("agent").
+    owns_accounting = True
+
+    def probe(self) -> bool:
+        """Доступность учёта. Заглушка стенда всегда готова."""
+        return bool(self.configured)
 
     def reserve(self, req: ReserveRequest) -> int:
         raise NotImplementedError
@@ -796,9 +837,15 @@ class SidecarBudget(BudgetGateway):
 
     name = "olimp-sidecar"
     release_supported = False
+    # Владелец учёта. "own" — резерв и отчёт делает Mini App (стенд без плагина).
+    # "agent" — их делает плагин budget-gate внутри агента (pre_llm_call/post_llm_call);
+    # Mini App тогда только читает состояние и сверяет, что прогон учтён.
+    # Два владельца на один ход = двойное списание, поэтому режим ровно один.
+    MODES = ("own", "agent")
 
     def __init__(self, base_url: str, token_env: str = "SIDECAR_TOKEN", *,
                  channel: str = "miniapp", timeout: float = 10.0,
+                 mode: str = "own",
                  opener: Callable[[str, str, dict], dict] | None = None):
         if not base_url:
             raise SystemExit("budget: для шлюза панели нужен адрес (--budget-url)")
@@ -806,10 +853,54 @@ class SidecarBudget(BudgetGateway):
         self.token_env = token_env
         self.channel = channel
         self.timeout = timeout
+        self.mode = mode if mode in self.MODES else "own"
         self.configured = bool(os.environ.get(token_env, "").strip())
         self._opener = opener
+        self._preflight: dict[str, tuple[float, float]] = {}
+        self._preflight_lock = threading.Lock()
+
+    @property
+    def owns_accounting(self) -> bool:
+        return self.mode == "own"
 
     # -- транспорт ---------------------------------------------------------
+
+    def _headers(self) -> dict[str, str]:
+        token = os.environ.get(self.token_env, "").strip()
+        if not token:
+            raise BudgetUnavailable("Токен панели не настроен")
+        return {"X-Agent-Token": token}
+
+    def _get(self, path: str) -> dict:
+        """Чтение состояния бюджета. Это не расход: маршрут только читает."""
+        if self._opener is not None:
+            data = self._opener("GET", path, {})   # тестовый транспорт
+            if not isinstance(data, dict):
+                raise BudgetUnknown("панель вернула не объект")
+            return data
+        req = urllib.request.Request(self.base_url + path, headers=self._headers(), method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                raw = resp.read().decode()
+        except urllib.error.HTTPError as exc:
+            raise BudgetUnavailable(f"панель не отдала состояние бюджета ({exc.code})")
+        except (urllib.error.URLError, TimeoutError):
+            raise BudgetUnknown("панель не ответила на чтение бюджета")
+        try:
+            data = json.loads(raw or "{}")
+        except ValueError:
+            raise BudgetUnknown("панель вернула не JSON")
+        if not isinstance(data, dict):
+            raise BudgetUnknown("панель вернула не объект")
+        return data
+
+    def probe(self) -> bool:
+        """Готовность учёта: ответ 200 и в нём хотя бы лимит (GET /budget)."""
+        try:
+            data = self._get("/budget")
+        except (BudgetUnknown, BudgetUnavailable, NotImplementedError):
+            return False
+        return any(key in data for key in ("limit_usd", "spent_usd", "left_usd"))
 
     def _post(self, path: str, body: dict) -> dict:
         if self._opener is not None:                      # тестовый транспорт
@@ -844,20 +935,44 @@ class SidecarBudget(BudgetGateway):
     # -- контракт шлюза ----------------------------------------------------
 
     def reserve(self, req: ReserveRequest) -> int:
+        if not self.owns_accounting:
+            # Бронь держит плагин в агенте. Здесь только чтение: есть ли деньги.
+            state = self._get("/budget")
+            if state.get("over_limit") or state.get("paused") or state.get("blocked"):
+                raise BudgetExhausted()
+            with self._preflight_lock:
+                self._preflight[req.turn_id] = (
+                    float(state.get("spent_usd") or 0.0), float(state.get("reserved_usd") or 0.0))
+            return int(req.est_tokens)
         data = self._post("/budget/reserve", {
             "turn_id": req.turn_id,
             "model": req.model,
-            # цены считает панель; мы передаём только оценку объёма и явный ноль USD
-            "est_usd": 0.0,
+            # цены считает панель по токенам: свой est_usd агент заявлять не должен
             "est_input_tokens": int(req.est_tokens),
-            "est_output_tokens": 0,
+            # Выход ограничивается сверху: ноль в панели означает «бронь только по входу».
+            "est_output_tokens": max(1, int(req.est_output_tokens)),
         })
-        # Положительный резерв — только явное `true`; пустой 2xx, `false`, строка, 0 — отказ.
+        # Подтверждение брони — только явное `true`; пустой 2xx, `false`, строка, 0 — отказ.
         if data.get("ok") is not True:
             raise BudgetUnavailable("панель не подтвердила резерв бюджета")
+        est = data.get("est_usd")
+        if not isinstance(est, (int, float)) or isinstance(est, bool) or float(est) <= 0:
+            raise BudgetUnknown("панель не подтвердила верхнюю оценку брони")
         return int(req.est_tokens)
 
     def settle(self, req: TurnReport) -> None:
+        if not self.owns_accounting:
+            # Учёт делает плагин в агенте. Проверяем не «мы отправили», а «панель
+            # изменилась»: иначе выйдет зелёный отчёт при нулевом списании.
+            with self._preflight_lock:
+                before = self._preflight.pop(req.turn_id, None)
+            state = self._get("/budget")
+            after = (float(state.get("spent_usd") or 0.0), float(state.get("reserved_usd") or 0.0))
+            if before is None:
+                return                    # до резерва состояние не читали — сверять не с чем
+            if after[0] > before[0] + 1e-9 or after[1] > before[1] + 1e-9:
+                return                    # расход или бронь появились: прогон учтён
+            raise BudgetUnknown("прогон не отражён в панели: расход и бронь не изменились")
         usage = self._post("/usage", {
             "cache_hit_tokens": int(req.cache_hit_tokens),
             "cache_miss_tokens": int(req.cache_miss_tokens),
@@ -865,8 +980,12 @@ class SidecarBudget(BudgetGateway):
             "model": req.model,
             "turn_id": req.turn_id,
         })
-        if usage.get("ok") is False:
-            raise BudgetUnknown("панель не приняла расход")
+        # `/usage` подтверждает расход суммой, а не флагом `ok`: в панели успех —
+        # это `cost_usd` числом. `ok` там нет вовсе, и проверка `ok is False`
+        # принимала любой 200 как успех.
+        cost = usage.get("cost_usd")
+        if not isinstance(cost, (int, float)) or isinstance(cost, bool) or float(cost) < 0:
+            raise BudgetUnknown("панель не подтвердила расход суммой")
         message = self._post("/messages", {
             "channel": self.channel,
             "user_chars": int(req.user_chars),
@@ -875,7 +994,8 @@ class SidecarBudget(BudgetGateway):
             "error_code": req.error_code,
             "turn_id": req.turn_id,
         })
-        if message.get("ok") is False:
+        # `/messages` — наоборот, флаговая операция: {ok: true, id, cost_usd}.
+        if message.get("ok") is not True or not isinstance(message.get("id"), int):
             raise BudgetUnknown("панель не приняла статистику ответа")
 
     def release(self, ctx: Ctx, operation_id: str, turn_id: str) -> None:
@@ -914,7 +1034,11 @@ class Executor:
     demo = False
     configured = True
 
-    def run(self, request: ExecRequest) -> ExecResult:
+    def probe(self) -> bool:
+        """Доступность API-сервера агента. Базовая реализация — «настроен»."""
+        return bool(self.configured)
+
+    def run(self, request: ExecRequest, on_started: Callable[[str], None] | None = None) -> ExecResult:
         raise NotImplementedError
 
 
@@ -923,14 +1047,23 @@ class DemoExecutor(Executor):
 
     demo = True
 
-    def run(self, request: ExecRequest) -> ExecResult:
+    def probe(self) -> bool:
+        return False                              # заглушка не подтверждает готовность
+
+    def run(self, request: ExecRequest, on_started: Callable[[str], None] | None = None) -> ExecResult:
         style = STYLE_TEXT.get(request.snapshot.get("style", "friendly"), STYLE_TEXT["friendly"])[0]
         text = (
             "ДЕМО: агент не вызывался. Заранее заготовленный ответ Mini App, "
             f"стиль «{style}», детализация «{request.snapshot.get('detail', 'auto')}». "
             "Расход токенов условный."
         )
-        return ExecResult(text=text, tokens=len(text.split()))
+        words = len(text.split())
+        # Демо отдаёт usage в том же формате, что настоящий API-сервер Hermes
+        # (`_run_usage`): иначе отчёт пришлось бы собирать из воздуха.
+        usage = {"input_tokens": words, "output_tokens": words,
+                 "total_tokens": 2 * words, "cache_read_tokens": 0, "cache_write_tokens": 0}
+        return ExecResult(text=text, tokens=2 * words, usage=usage,
+                          model="demo-model (заглушка, агент не вызывался)")
 
 
 class HermesExecutor(Executor):
@@ -978,7 +1111,15 @@ class HermesExecutor(Executor):
         except (urllib.error.URLError, TimeoutError, ValueError):
             raise ExecutorError("API-сервер не ответил", unknown=True)
 
-    def run(self, request: ExecRequest) -> ExecResult:
+    def probe(self) -> bool:
+        """`GET /health` API-сервера: живой ли он вообще (без платного прогона)."""
+        try:
+            status, _ = self._request("GET", "/health", {})
+        except (ExecutorError, ServiceUnavailable):
+            return False
+        return 200 <= status < 300
+
+    def run(self, request: ExecRequest, on_started: Callable[[str], None] | None = None) -> ExecResult:
         body: dict[str, Any] = {"input": request.prompt, "_idem": request.turn_id}
         if self.model:
             body["model"] = self.model
@@ -986,6 +1127,9 @@ class HermesExecutor(Executor):
         run_id = data.get("run_id")
         if not isinstance(run_id, str) or not run_id:
             raise ExecutorError("API-сервер не вернул run_id", unknown=status >= 500)
+        # run_id сохраняется сразу: исход прогона потом можно прочитать, не повторяя его.
+        if on_started is not None:
+            on_started(run_id)
         deadline = time.time() + self.timeout
         while True:
             _, state = self._request("GET", f"/v1/runs/{run_id}", {})
@@ -994,9 +1138,11 @@ class HermesExecutor(Executor):
                 text = self._output_text(state.get("output"))
                 if not text:
                     raise ExecutorError("Прогон завершён без ответа", unknown=True)
-                usage = state.get("usage") if isinstance(state.get("usage"), dict) else None
+                usage = self._usage(state.get("usage"))
+                runtime = state.get("runtime") if isinstance(state.get("runtime"), dict) else {}
+                served = runtime.get("model") if isinstance(runtime.get("model"), str) else ""
                 return ExecResult(text=text, tokens=self._tokens(usage), usage=usage,
-                                  model=str(state.get("model") or self.model))
+                                  model=served or self.model)
             if st in ("failed", "cancelled", "canceled", "error"):
                 raise ExecutorError(f"Прогон завершён со статусом {st}", unknown=False)
             if time.time() >= deadline:
@@ -1021,24 +1167,43 @@ class HermesExecutor(Executor):
             return HermesExecutor._output_text(output[-1])
         return ""
 
-    @staticmethod
-    def _tokens(usage: dict | None) -> int | None:
+    # Формат терминального `usage` API-сервера Hermes (`gateway/platforms/api_server_runs.py`,
+    # `_USAGE_FIELDS`): ровно эти ключи и только целые. Пустой или частичный набор —
+    # не «ноль», а неподтверждённый расход.
+    USAGE_KEYS = ("input_tokens", "output_tokens", "total_tokens",
+                  "cache_read_tokens", "cache_write_tokens")
+
+    @classmethod
+    def _usage(cls, usage: Any) -> dict[str, int] | None:
         if not isinstance(usage, dict):
             return None
-        total = 0
-        seen = False
-        for key in ("prompt_tokens", "completion_tokens", "cache_hit_tokens",
-                    "cache_miss_tokens", "input_tokens", "output_tokens"):
+        clean: dict[str, int] = {}
+        for key in cls.USAGE_KEYS:
             value = usage.get(key)
-            if isinstance(value, int) and not isinstance(value, bool):
-                total += value
-                seen = True
-        return total if seen else None
+            if value is None:
+                continue
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                return None                       # мусор целиком: расход не подтверждён
+            clean[key] = value
+        # Вход и выход обязательны: без них считать нечего.
+        if "input_tokens" not in clean or "output_tokens" not in clean:
+            return None
+        return clean
+
+    @classmethod
+    def _tokens(cls, usage: dict | None) -> int | None:
+        """Длина ответа в токенах. Сумма `total + input + output` — двойной счёт:
+        берём вход плюс выход, а `total` и кеш не добавляем."""
+        clean = cls._usage(usage)
+        if clean is None:
+            return None
+        return clean["input_tokens"] + clean["output_tokens"]
 
 
 class Delivery:
     demo = False
     configured = True
+    supported = True        # False — механизма доставки ещё нет, «sent» невозможен
 
     def send(self, ctx: Ctx, text: str, operation_id: str) -> DeliveryResult:
         raise NotImplementedError
@@ -1060,6 +1225,8 @@ class AgentChannelDelivery(Delivery):
     размножает доступ. Пока в M1 не согласован узкий интерфейс шлюза доставки,
     честное состояние — `not_started` с указанием причины, а не «sent».
     """
+
+    supported = False
 
     def __init__(self, reason: str = "доставка через канал агента не включена (B12)"):
         self.reason = reason
@@ -1110,6 +1277,12 @@ class Service:
         self.lease_ttl = float(lease_ttl)
         self.stop_timeout = float(stop_timeout)
         self.retention_days = int(retention_days)
+        # Аренда обязана жить дольше одного прогона, иначе чужой работник заберёт
+        # задание, пока агент ещё отвечает.
+        run_timeout = float(getattr(executor, "timeout", 0.0) or 0.0)
+        if run_timeout:
+            self.lease_ttl = max(self.lease_ttl, run_timeout * 2 + 60.0)
+        self._probe_cache: tuple[float, dict[str, bool]] = (0.0, {})
         self.worker_id = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self._stop = threading.Event()
         self._wake = threading.Condition()
@@ -1163,6 +1336,9 @@ class Service:
         после принятия задания обязаны остановить работу.
         """
         self.registry.refresh()
+        if self.registry.stale():
+            # Отзыв прав мог не доехать — действия закрыты, чтение остаётся.
+            raise ServiceUnavailable("Реестр прав устарел, повторите позже")
         registration = self.registry.registration(ctx.bot, ctx.telegram_id)
         if registration is None or not registration.active:
             raise AuthError("AUTH_INVALID", "Доступ отозван")
@@ -1194,10 +1370,13 @@ class Service:
         for row in rows:
             stage = row["stage"] or "reserve"
             with self.store.tx() as conn:
+                taken = conn.execute(
+                    "UPDATE jobs SET state='queued', lease_owner=NULL, lease_until=NULL,"
+                    " next_attempt_at=NULL WHERE id=? AND state='running' AND lease_owner IS ?"
+                    " AND attempts=?", (row["id"], row["lease_owner"], row["attempts"])).rowcount
+                if taken != 1:
+                    continue      # аренду уже перехватили: не трогаем чужую стадию
                 if stage in ("reserve", "report"):
-                    conn.execute(
-                        "UPDATE jobs SET state='queued', lease_owner=NULL, lease_until=NULL,"
-                        " next_attempt_at=NULL WHERE id=? AND state='running'", (row["id"],))
                     stats["requeued"] += 1
                     continue
                 if stage == "execute":
@@ -1280,11 +1459,15 @@ class Service:
 
     def readiness(self) -> dict[str, Any]:
         """liveness процесса и readiness зависимостей — разные вещи."""
+        # Флаг `configured` говорит только «адрес и ключ заданы». Готовность
+        # подтверждает проба: исполнение и учёт отвечают, доставка поддержана.
+        # Проба кешируется на 5 с, чтобы `/health` не бил по зависимостям.
         checks = {
-            "executor": bool(getattr(self.executor, "configured", True)),
-            "budget": bool(getattr(self.budget, "configured", True)),
+            "executor": self._probe("executor", self.executor),
+            "budget": self._probe("budget", self.budget),
             "delivery": bool(getattr(self.delivery, "configured", True))
-            and not getattr(self.delivery, "demo", False),
+            and not getattr(self.delivery, "demo", False)
+            and bool(getattr(self.delivery, "supported", True)),
             "workers": not self._stop.is_set(),
         }
         ready = all(checks.values()) and not self.demo
@@ -1295,6 +1478,24 @@ class Service:
             "checks": checks,
             "version": VERSION,
         }
+
+    def _probe(self, name: str, target: Any) -> bool:
+        """Готовность зависимости: флаг плюс настоящий вызов, если он есть."""
+        if not bool(getattr(target, "configured", True)):
+            return False
+        probe = getattr(target, "probe", None)
+        if probe is None:
+            return True
+        now = self.clock()
+        cached_at, cached = self._probe_cache
+        if name in cached and now - cached_at < 5.0:
+            return cached[name]
+        try:
+            ok = bool(probe())
+        except Exception:                      # noqa: BLE001 — проба не бросает наружу
+            ok = False
+        self._probe_cache = (now, {**cached, name: ok})
+        return ok
 
     # --- чтение ------------------------------------------------------------
 
@@ -1376,6 +1577,12 @@ class Service:
                 raise ApiError("IDEMPOTENCY_CONFLICT",
                                "Ключ идемпотентности уже использован для другого запроса")
             return self.operation_view(self._operation_row(known["operation_id"]))
+        if not self.demo:
+            state = self.readiness()
+            if not state["ready"]:
+                failed = ", ".join(k for k, ok in state["checks"].items() if not ok)
+                raise ApiError("SERVICE_UNAVAILABLE",
+                               f"Платный запуск закрыт: не готовы {failed or 'зависимости'}")
         plan_state = self.store.one(
             "SELECT status FROM plans WHERE plan_id=? AND tenant=? AND agent=? AND telegram_id=?",
             (plan_id, *ctx.owner_key))
@@ -1560,7 +1767,10 @@ class Service:
                 "WHERE operation_id=? AND execution_status='accepted'",
                 (now, row["operation_id"]),
             )
-        return row
+            # Возвращаем строку после инкремента `attempts`: CAS переходов сверяет
+            # именно её, и устаревшее значение навсегда блокировало бы стадии.
+            claimed_row = conn.execute("SELECT * FROM jobs WHERE id=?", (row["id"],)).fetchone()
+        return claimed_row
 
     def _release_lease(self, job_id: int) -> None:
         with self.store.tx() as conn:
@@ -1580,6 +1790,46 @@ class Service:
                 "UPDATE jobs SET lease_until=? WHERE id=? AND lease_owner=?",
                 (self.clock() + self.lease_ttl, job_id, self.worker_id))
 
+    def _fenced(self, job: sqlite3.Row, statements: list[tuple[str, tuple]]) -> bool:
+        """Записать переход, только пока аренда наша: owner + attempts одним UPDATE.
+
+        Проверка и запись в одной транзакции — иначе два работника пишут одну
+        стадию по очереди и второй затирает результат первого.
+        """
+        with self.store.tx() as conn:
+            held = conn.execute(
+                "UPDATE jobs SET lease_until=? WHERE id=? AND lease_owner=? AND attempts=?",
+                (self.clock() + self.lease_ttl, job["id"], self.worker_id,
+                 job["attempts"] if "attempts" in job.keys() else 0)).rowcount
+            if held != 1:
+                return False
+            for sql, args in statements:
+                conn.execute(sql, args)
+        return True
+
+    @contextlib.contextmanager
+    def _renewing(self, job: sqlite3.Row):
+        """Продлевать аренду, пока идёт внешний вызов.
+
+        Без этого аренда истекает ровно во время прогона: lease 90 с против
+        таймаута исполнителя 180 с, и recover отдаёт задание второму работнику.
+        """
+        stop = threading.Event()
+
+        def beat() -> None:
+            interval = max(5.0, self.lease_ttl / 3.0)
+            while not stop.wait(interval):
+                if not self._fenced(job, []):
+                    return
+
+        thread = threading.Thread(target=beat, name=f"lease-{job['id']}", daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join(timeout=1.0)
+
     def _process(self, job: sqlite3.Row) -> None:
         operation_id = job["operation_id"]
         op = self._operation_row(operation_id)
@@ -1588,8 +1838,7 @@ class Service:
             return
         plan = self.store.one("SELECT * FROM plans WHERE plan_id=?", (op["plan_id"],))
         if plan is None:
-            self._finish_failed(operation_id, "PLAN_LOST", budget_status="unknown")
-            self._close_job(job["id"])
+            self._finish_failed(operation_id, "PLAN_LOST", budget_status="unknown", job=job)
             return
         ctx = Ctx(tenant=op["tenant"], agent=op["agent"], telegram_id=op["telegram_id"],
                   bot=op["bot"], chat_id=op["chat_id"])
@@ -1617,46 +1866,55 @@ class Service:
             _, tenant = self.check_access(ctx, plan["action_id"])
         except ApiError as exc:
             # Права отозваны до резерва: денег не трогаем вовсе.
-            self._finish_failed(operation_id, exc.code, budget_status="not_reserved")
-            self._close_job(job["id"])
+            self._finish_failed(operation_id, exc.code, budget_status="not_reserved", job=job)
             return False
         if not getattr(self.budget, "configured", True):
-            self._finish_failed(operation_id, "BUDGET_UNAVAILABLE", budget_status="not_reserved")
-            self._close_job(job["id"])
+            self._finish_failed(operation_id, "BUDGET_UNAVAILABLE", budget_status="not_reserved",
+                                job=job)
+            return False
+        if not self.demo and self._probe("budget", self.budget) is False:
+            # Учёт не отвечает — резерв не берём и прогон не начинаем.
+            self._finish_failed(operation_id, "BUDGET_UNAVAILABLE", budget_status="not_reserved",
+                                detail="учёт бюджета не прошёл пробу готовности", job=job)
             return False
         req = ReserveRequest(ctx=ctx, operation_id=operation_id, turn_id=op["turn_id"],
                              est_tokens=tenant.estimate_tokens,
-                             model=op["model"] or self.model)
+                             model=op["model"] or self.model,
+                             est_output_tokens=tenant.estimate_output_tokens)
         try:
             reserved = self.budget.reserve(req)
         except BudgetExhausted:
-            self._finish_failed(operation_id, "BUDGET_EXHAUSTED", budget_status="not_reserved")
-            self._close_job(job["id"])
+            self._finish_failed(operation_id, "BUDGET_EXHAUSTED", budget_status="not_reserved",
+                                job=job)
             return False
         except BudgetUnavailable as exc:
             self._finish_failed(operation_id, "BUDGET_UNAVAILABLE", budget_status="not_reserved",
-                                detail=str(exc))
-            self._close_job(job["id"])
+                                detail=str(exc), job=job)
             return False
         except BudgetUnknown as exc:
             # Резерв мог состояться: операция остаётся в блокировке, нужен сверщик.
             with self.store.tx() as conn:
+                held = conn.execute(
+                    "UPDATE jobs SET state='blocked', lease_owner=NULL, lease_until=NULL,"
+                    " note='reserve_unknown' WHERE id=? AND lease_owner=? AND attempts=?",
+                    (job["id"], self.worker_id,
+                     job["attempts"] if "attempts" in job.keys() else 0)).rowcount
+                if held != 1:
+                    return False
                 self._reconcile(conn, operation_id, "reserve", str(exc))
                 conn.execute(
                     "UPDATE operations SET execution_status='accepted', budget_status='unknown',"
                     " error_code='BUDGET_UNAVAILABLE', updated_at=? WHERE operation_id=?",
                     (self.clock(), operation_id))
-                conn.execute(
-                    "UPDATE jobs SET state='blocked', lease_owner=NULL, lease_until=NULL,"
-                    " note='reserve_unknown' WHERE id=?", (job["id"],))
             return False
-        with self.store.tx() as conn:
-            conn.execute(
-                "UPDATE operations SET budget_status='reserved', reserved_tokens=?, updated_at=?"
-                " WHERE operation_id=?", (reserved, self.clock(), operation_id))
-            conn.execute(
-                "UPDATE jobs SET stage='execute', lease_until=? WHERE id=?",
-                (self.clock() + self.lease_ttl, job["id"]))
+        budget_label = "reserved" if getattr(self.budget, "owns_accounting", True) else "not_reserved"
+        moved = self._fenced(job, [
+            ("UPDATE operations SET budget_status=?, reserved_tokens=?, updated_at=?"
+             " WHERE operation_id=?", (budget_label, reserved, self.clock(), operation_id)),
+            ("UPDATE jobs SET stage='execute' WHERE id=?", (job["id"],)),
+        ])
+        if not moved:
+            return False                  # аренда ушла: запись делает новый владелец
         self.hook("after_reserve")
         return True
 
@@ -1667,19 +1925,33 @@ class Service:
         except ApiError as exc:
             self._finish_failed(operation_id, exc.code, budget_status="unknown",
                                 reconcile_kind="reserve_hold",
-                                detail="права отозваны после резерва")
-            self._close_job(job["id"])
+                                detail="права отозваны после резерва", job=job)
             return False
         request = ExecRequest(ctx=ctx, operation_id=operation_id, turn_id=op["turn_id"],
                               action_id=plan["action_id"], prompt=plan["prompt"],
                               snapshot=snapshot, model=op["model"] or self.model)
+
+        def remember_run(run_id: str) -> None:
+            """run_id сохраняется сразу после 202: исход потом читается без повтора."""
+            self._fenced(job, [(
+                "UPDATE operations SET run_id=?, updated_at=? WHERE operation_id=?",
+                (run_id, self.clock(), operation_id))])
+
         try:
-            result = self.executor.run(request)
+            with self._renewing(job):
+                try:
+                    result = self.executor.run(request, on_started=remember_run)
+                except TypeError as exc:
+                    # Сторонний исполнитель без колбэка: прогон не отменяем, но run_id
+                    # не сохранится — это видно по пустому полю при сверке.
+                    if "on_started" not in str(exc):
+                        raise
+                    result = self.executor.run(request)
         except ExecutorError as exc:
             if exc.unknown:
                 self._finish_failed(operation_id, "EXECUTION_UNKNOWN", budget_status="unknown",
                                     reconcile_kind="execution",
-                                    detail="прогон агента: исход неизвестен")
+                                    detail="прогон агента: исход неизвестен", job=job)
             else:
                 budget_status, kind = "unknown", "reserve_hold"
                 if getattr(self.budget, "release_supported", True):
@@ -1689,35 +1961,29 @@ class Service:
                     except (ApiError, NotImplementedError):
                         budget_status, kind = "unknown", "reserve_hold"
                 self._finish_failed(operation_id, "EXECUTION_FAILED", budget_status=budget_status,
-                                    reconcile_kind=kind, detail="прогон агента завершился ошибкой")
-            self._close_job(job["id"])
+                                    reconcile_kind=kind, detail="прогон агента завершился ошибкой",
+                                    job=job)
             return False
         except ApiError as exc:
             self._finish_failed(operation_id, exc.code, budget_status="unknown",
-                                reconcile_kind="reserve_hold", detail=str(exc))
-            self._close_job(job["id"])
-            return False
-        if self._lease_lost(job["id"]):
-            # Пока агент работал, аренда истекла: другой работник мог взять задание.
-            # Прогон уже оплачен, поэтому повтор запрещён, исход — неопределённый.
-            self._finish_failed(operation_id, "EXECUTION_UNKNOWN", budget_status="unknown",
-                                reconcile_kind="execution",
-                                detail="аренда истекла во время прогона")
-            with self.store.tx() as conn:
-                conn.execute(
-                    "UPDATE jobs SET state='orphaned', finished_at=?, note='lease_lost'"
-                    " WHERE id=?", (self.clock(), job["id"]))
+                                reconcile_kind="reserve_hold", detail=str(exc), job=job)
             return False
         # Результат фиксируется до отчёта о расходе и доставки: подтверждённый
-        # ответ не может потеряться из-за сбоя на следующем шаге.
-        with self.store.tx() as conn:
-            conn.execute(
-                "UPDATE operations SET reply_text=?, tokens_used=?, usage_json=?, model=?,"
-                " updated_at=? WHERE operation_id=?",
-                (result.text, result.tokens, json.dumps(result.usage or {}, sort_keys=True),
-                 result.model or op["model"] or self.model, self.clock(), operation_id))
-            conn.execute("UPDATE jobs SET stage='report', lease_until=? WHERE id=?",
-                         (self.clock() + self.lease_ttl, job["id"]))
+        # ответ не теряется из-за сбоя на следующем шаге. Запись идёт только
+        # если аренда наша: иначе задание забрал другой работник, и повторного
+        # платного прогона не будет — исход уходит в сверку.
+        written = self._fenced(job, [
+            ("UPDATE operations SET reply_text=?, tokens_used=?, usage_json=?, model=?,"
+             " updated_at=? WHERE operation_id=?",
+             (result.text, result.tokens, json.dumps(result.usage or {}, sort_keys=True),
+              result.model or op["model"] or self.model, self.clock(), operation_id)),
+            ("UPDATE jobs SET stage='report' WHERE id=?", (job["id"],)),
+        ])
+        if not written:
+            with self.store.tx() as conn:
+                self._reconcile(conn, operation_id, "execution",
+                                "результат пришёл после потери аренды: сверка без повтора")
+            return False
         self.hook("after_execute")
         return True
 
@@ -1725,25 +1991,27 @@ class Service:
         op = self._operation_row(op["operation_id"])      # результат уже записан в базу
         operation_id = op["operation_id"]
         usage = json.loads(op["usage_json"] or "{}") if op["usage_json"] else {}
-        tokens = op["tokens_used"]
-        if tokens is None and not usage:
-            # Расхода нет: отчёт не нужен, но и «settled» писать нельзя.
+        clean = HermesExecutor._usage(usage)
+        model = (op["model"] or "").strip()
+        # Отчёт отправляется только по подтверждённому расходу: пустой, частичный
+        # или численно противоречивый usage — это «неизвестно», а не нули.
+        if clean is None or not model:
+            reason = ("исполнитель не сообщил расход" if clean is None
+                      else "модель, которая отвечала, не подтверждена")
             with self.store.tx() as conn:
                 conn.execute(
                     "UPDATE operations SET budget_status='unknown', updated_at=? WHERE operation_id=?",
                     (self.clock(), operation_id))
-                self._reconcile(conn, operation_id, "usage", "исполнитель не сообщил расход")
-                conn.execute("UPDATE jobs SET stage='deliver', lease_until=? WHERE id=?",
-                             (self.clock() + self.lease_ttl, job["id"]))
+                self._reconcile(conn, operation_id, "usage", reason)
+                conn.execute("UPDATE jobs SET stage='deliver' WHERE id=?", (job["id"],))
             return True
+        read = min(clean.get("cache_read_tokens", 0), clean["input_tokens"])
         report = TurnReport(
             ctx=ctx, operation_id=operation_id, turn_id=op["turn_id"],
-            model=op["model"] or self.model,
-            cache_hit_tokens=int(usage.get("cache_hit_tokens") or 0),
-            cache_miss_tokens=int(usage.get("cache_miss_tokens") or 0)
-            or int(usage.get("prompt_tokens") or 0),
-            completion_tokens=int(usage.get("completion_tokens") or 0)
-            or int(tokens or 0),
+            model=model,
+            cache_hit_tokens=read,
+            cache_miss_tokens=clean["input_tokens"] - read,
+            completion_tokens=clean["output_tokens"],
             user_chars=len(plan["prompt"] or ""),
             answer_chars=len(op["reply_text"] or ""),
         )
@@ -1760,13 +2028,11 @@ class Service:
                 self._reconcile(conn, operation_id, "settle", str(exc))
         except NotImplementedError:
             budget_status = "unknown"
-        with self.store.tx() as conn:
-            conn.execute(
-                "UPDATE operations SET budget_status=?, updated_at=? WHERE operation_id=?",
-                (budget_status, self.clock(), operation_id))
-            conn.execute("UPDATE jobs SET stage='deliver', lease_until=? WHERE id=?",
-                         (self.clock() + self.lease_ttl, job["id"]))
-        return True
+        return self._fenced(job, [
+            ("UPDATE operations SET budget_status=?, updated_at=? WHERE operation_id=?",
+             (budget_status, self.clock(), operation_id)),
+            ("UPDATE jobs SET stage='deliver' WHERE id=?", (job["id"],)),
+        ])
 
     def _stage_deliver(self, job, op, ctx, plan) -> None:
         op = self._operation_row(op["operation_id"])
@@ -1774,46 +2040,83 @@ class Service:
         try:
             self.check_access(ctx, plan["action_id"])
         except ApiError as exc:
-            with self.store.tx() as conn:
-                conn.execute(
-                    "UPDATE operations SET execution_status='succeeded', delivery_status='not_started',"
-                    " error_code=?, updated_at=? WHERE operation_id=?",
-                    (exc.code, self.clock(), operation_id))
-            self._close_job(job["id"])
+            self._fenced(job, [
+                ("UPDATE operations SET execution_status='succeeded', delivery_status='not_started',"
+                 " error_code=?, updated_at=? WHERE operation_id=?",
+                 (exc.code, self.clock(), operation_id)),
+            ])
+            self._close_job(job["id"], job=job)
             return
         result = self.delivery.send(ctx, op["reply_text"] or "", operation_id)
+        # «Применено» — факт доставки, а не успешный прогон: пока ответ не ушёл
+        # в чат, человек стиль не получил и подтверждать нечего.
+        applied = result.state == "sent"
+        label = "applied" if applied else "pending_delivery"
+        statements = [
+            ("UPDATE operations SET execution_status='succeeded', delivery_status=?,"
+             " error_code=NULL, updated_at=? WHERE operation_id=?",
+             (result.state, self.clock(), operation_id)),
+            ("UPDATE jobs SET state='done', finished_at=?, lease_owner=NULL, lease_until=NULL"
+             " WHERE id=?", (self.clock(), job["id"])),
+        ]
         with self.store.tx() as conn:
+            held = conn.execute(
+                "UPDATE jobs SET lease_until=? WHERE id=? AND lease_owner=? AND attempts=?",
+                (self.clock() + self.lease_ttl, job["id"], self.worker_id,
+                 job["attempts"] if "attempts" in job.keys() else 0)).rowcount
+            if held != 1:
+                return
             if result.state == "unknown":
                 self._reconcile(conn, operation_id, "delivery", result.detail or "доставка неизвестна")
+            for sql, args in statements:
+                if sql is None:
+                    continue
+                conn.execute(sql, args)
             conn.execute(
-                "UPDATE operations SET execution_status='succeeded', delivery_status=?,"
-                " error_code=NULL, updated_at=? WHERE operation_id=?",
-                (result.state, self.clock(), operation_id))
-            conn.execute("UPDATE jobs SET state='done', finished_at=?, lease_owner=NULL,"
-                         " lease_until=NULL WHERE id=?", (self.clock(), job["id"]))
-            # Подтверждение настроек — по факту успешного прогона, а не по тесту промпта.
-            conn.execute(
-                "UPDATE preferences SET applied_version=?, application_status='applied',"
-                " updated_at=? WHERE tenant=? AND agent=? AND telegram_id=? AND version=?",
-                (plan["preferences_version"], self.clock(), *ctx.owner_key,
-                 plan["preferences_version"]))
+                "UPDATE preferences SET application_status=?, applied_version=?, updated_at=?"
+                " WHERE tenant=? AND agent=? AND telegram_id=? AND version=?",
+                (label, plan["preferences_version"] if applied else None,
+                 self.clock(), *ctx.owner_key, plan["preferences_version"]))
         self.hook("after_delivery")
 
-    def _close_job(self, job_id: int, state: str = "done") -> None:
+    def _close_job(self, job_id: int, state: str = "done", job: sqlite3.Row | None = None) -> None:
+        """Закрыть задание. Если передана строка задания — только при нашей аренде."""
+        if job is not None:
+            self._fenced(job, [(
+                "UPDATE jobs SET state=?, finished_at=?, lease_owner=NULL, lease_until=NULL"
+                " WHERE id=?", (state, self.clock(), job_id))])
+            return
         with self.store.tx() as conn:
             conn.execute(
                 "UPDATE jobs SET state=?, finished_at=?, lease_owner=NULL, lease_until=NULL"
                 " WHERE id=?", (state, self.clock(), job_id))
 
     def _finish_failed(self, operation_id: str, code: str, *, budget_status: str,
-                       reconcile_kind: str | None = None, detail: str = "") -> None:
+                       reconcile_kind: str | None = None, detail: str = "",
+                       job: sqlite3.Row | None = None) -> bool:
+        """Терминальный отказ. С арендой — через CAS; без неё — безусловно."""
+        statements = [
+            ("UPDATE operations SET execution_status='failed', delivery_status='not_started',"
+             " budget_status=?, error_code=?, updated_at=? WHERE operation_id=?",
+             (budget_status, code[:80], self.clock(), operation_id)),
+        ]
+        if job is not None:
+            statements.append(
+                ("UPDATE jobs SET state='failed', finished_at=?, lease_owner=NULL, lease_until=NULL"
+                 " WHERE id=?", (self.clock(), job["id"])))
         with self.store.tx() as conn:
-            conn.execute(
-                "UPDATE operations SET execution_status='failed', delivery_status='not_started',"
-                " budget_status=?, error_code=?, updated_at=? WHERE operation_id=?",
-                (budget_status, code[:80], self.clock(), operation_id))
+            if job is not None:
+                held = conn.execute(
+                    "UPDATE jobs SET lease_until=? WHERE id=? AND lease_owner=? AND attempts=?",
+                    (self.clock() + self.lease_ttl, job["id"], self.worker_id,
+                     job["attempts"] if "attempts" in job.keys() else 0)).rowcount
+                if held != 1:
+                    return False
+            for sql, args in statements:
+                conn.execute(sql, args)
             if reconcile_kind:
                 self._reconcile(conn, operation_id, reconcile_kind, detail or code)
+        return True
 
     def _fail_job(self, operation_id: str, code: str) -> None:
         try:
@@ -1848,9 +2151,15 @@ class Service:
                 "DELETE FROM jobs WHERE state IN ('done','orphaned') AND finished_at<?",
                 (now - 7 * 86400,)).rowcount
             # Терминальные операции и их ключи идемпотентности живут retention_days.
+            # Удаляем только операции с подтверждённым бюджетом и без открытой сверки:
+            # иначе исчезает evidence, по которому ищут потерянный расход или доставку.
             stale = conn.execute(
-                "SELECT operation_id FROM operations WHERE execution_status IN ('succeeded','failed')"
-                " AND updated_at<?", (old,)).fetchall()
+                "SELECT o.operation_id FROM operations o"
+                " WHERE o.execution_status IN ('succeeded','failed')"
+                "   AND COALESCE(o.budget_status,'') <> 'unknown'"
+                "   AND NOT EXISTS (SELECT 1 FROM reconcile r"
+                "                   WHERE r.operation_id=o.operation_id AND r.resolved_at IS NULL)"
+                "   AND o.updated_at<?", (old,)).fetchall()
             ids = [row["operation_id"] for row in stale]
             for operation_id in ids:
                 conn.execute("DELETE FROM operations WHERE operation_id=?", (operation_id,))

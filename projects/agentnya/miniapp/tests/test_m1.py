@@ -110,7 +110,11 @@ class CountingExecutor(core.Executor):
     def run(self, request: core.ExecRequest) -> core.ExecResult:
         with self.lock:
             self.calls.append(request.operation_id)
-        return core.ExecResult(text=self.text, tokens=self.tokens)
+        # usage в формате API-сервера Hermes: без него отчёт о расходе невозможен.
+        usage = {"input_tokens": self.tokens, "output_tokens": 0, "total_tokens": self.tokens,
+                 "cache_read_tokens": 0, "cache_write_tokens": 0}
+        return core.ExecResult(text=self.text, tokens=self.tokens, usage=usage,
+                               model="synthetic-model")
 
 
 class UnknownExecutor(core.Executor):

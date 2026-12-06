@@ -253,7 +253,11 @@ class FakeSidecar:
             if isinstance(value, Exception):
                 raise value
             return value
-        return {"ok": True}
+        # Ответы по фактическому контракту панели: у /budget/reserve и /messages
+        # есть `ok`, у /usage его нет вовсе — успех там подтверждается суммой.
+        return {"/budget/reserve": {"ok": True, "est_usd": 0.0042},
+                "/usage": {"cost_usd": 0.0021},
+                "/messages": {"ok": True, "id": 7}}.get(path, {"ok": True})
 
 
 class R09SidecarBudget(unittest.TestCase):
@@ -269,11 +273,12 @@ class R09SidecarBudget(unittest.TestCase):
         budget.reserve(core.ReserveRequest(ctx, "op-1", "turn-1", 1200, "gpt-4o-mini"))
         method, path, body = fake.requests[0]
         self.assertEqual((method, path), ("POST", "/budget/reserve"))
-        self.assertEqual(set(body), {"turn_id", "model", "est_usd",
+        self.assertEqual(set(body), {"turn_id", "model",
                                      "est_input_tokens", "est_output_tokens"})
         self.assertEqual(body["turn_id"], "turn-1")
         self.assertEqual(body["est_input_tokens"], 1200)
-        self.assertIsInstance(body["est_usd"], float)
+        # Верхняя оценка выхода передаётся явно: с нулём панель бронирует только вход.
+        self.assertGreater(body["est_output_tokens"], 0)
 
     def test_r09_reserve_requires_positive_ok(self):
         for response, expected in (
@@ -281,6 +286,9 @@ class R09SidecarBudget(unittest.TestCase):
             ({}, core.BudgetUnavailable),
             ({"ok": "yes"}, core.BudgetUnavailable),
             ({"ok": 1}, core.BudgetUnavailable),
+            # Бронь подтверждена, но верхняя оценка не пришла: цена неизвестна.
+            ({"ok": True}, core.BudgetUnknown),
+            ({"ok": True, "est_usd": 0}, core.BudgetUnknown),
         ):
             budget, _ = self.make({"/budget/reserve": response})
             ctx = core.Ctx("t1", "typhon", "1001", "bot_a", 1001)
@@ -292,6 +300,27 @@ class R09SidecarBudget(unittest.TestCase):
         ctx = core.Ctx("t1", "typhon", "1001", "bot_a", 1001)
         with self.assertRaises(core.BudgetUnavailable):
             budget.reserve(core.ReserveRequest(ctx, "op-1", "turn-1", 10, "m"))
+
+    def test_r09_usage_requires_cost_not_flag(self):
+        # `/usage` в панели отвечает суммой и без `ok`: пустой ответ — не успех.
+        for response in ({}, {"ok": True}, {"cost_usd": "0.01"}, {"cost_usd": -1}):
+            budget, _ = self.make({"/usage": response})
+            ctx = core.Ctx("t1", "typhon", "1001", "bot_a", 1001)
+            with self.assertRaises(core.BudgetUnknown):
+                budget.settle(core.TurnReport(
+                    ctx=ctx, operation_id="op-1", turn_id="turn-9", model="m",
+                    cache_hit_tokens=1, cache_miss_tokens=2, completion_tokens=3,
+                    user_chars=1, answer_chars=1))
+
+    def test_r09_messages_requires_ok_and_id(self):
+        for response in ({}, {"ok": True}, {"id": 7}, {"ok": True, "id": "7"}):
+            budget, _ = self.make({"/messages": response})
+            ctx = core.Ctx("t1", "typhon", "1001", "bot_a", 1001)
+            with self.assertRaises(core.BudgetUnknown):
+                budget.settle(core.TurnReport(
+                    ctx=ctx, operation_id="op-1", turn_id="turn-9", model="m",
+                    cache_hit_tokens=1, cache_miss_tokens=2, completion_tokens=3,
+                    user_chars=1, answer_chars=1))
 
     def test_r09_settle_reports_usage_and_message_with_same_turn(self):
         budget, fake = self.make()
@@ -341,7 +370,10 @@ class R09HermesExecutor(unittest.TestCase):
         fake = FakeHermes([
             {"status": "running"},
             {"status": "succeeded", "output": {"text": "готово"},
-             "usage": {"prompt_tokens": 10, "completion_tokens": 5}, "model": "m1"},
+             # Формат `_run_usage` API-сервера Hermes, а модель — из `runtime`.
+             "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15,
+                       "cache_read_tokens": 4, "cache_write_tokens": 0},
+             "runtime": {"provider": "deepseek", "model": "m1"}},
         ])
         executor = core.HermesExecutor("http://127.0.0.1:8799", opener=fake,
                                        poll_interval=0)
@@ -351,6 +383,7 @@ class R09HermesExecutor(unittest.TestCase):
         self.assertEqual(result.text, "готово")
         self.assertEqual(result.tokens, 15)
         self.assertEqual(result.model, "m1")
+        self.assertEqual(result.usage["cache_read_tokens"], 4)
         self.assertEqual(fake.requests[0][:2], ("POST", "/v1/runs"))
         self.assertEqual(fake.requests[1][:2], ("GET", "/v1/runs/run-1"))
 
@@ -428,19 +461,50 @@ class R10Contract(Base):
         self.assertEqual(status, 202, data)
         self.h.wait_operation(token, data["operation_id"])
         prefs = self.h.prefs(token)
-        self.assertEqual(prefs["applied_version"], prefs["version"])
-        self.assertEqual(prefs["application_status"], "applied")
+        # Доставки не было (демо-канал), значит и подтверждения нет: «применено»
+        # выдаётся только по факту отправки в чат, а не по успешному прогону.
+        self.assertIsNone(prefs["applied_version"])
+        self.assertEqual(prefs["application_status"], "pending_delivery")
 
-    def test_r10_lease_expiry_midrun_is_unknown_for_execution(self):
+    def test_r10_lease_takeover_midrun_is_unknown_for_execution(self):
+        # Аренда продлевается, пока идёт прогон, поэтому «истёк таймаут» больше не
+        # потеря аренды. Потеря — это когда задание забрал другой работник: проверим
+        # именно это, и что повторного прогона нет.
         executor = SleepyExecutor(delay=0.3)
         self.h = Harness(registry=self.h.registry_raw, executor=executor)
         self.addCleanup(self.h.close)
-        self.h.service.lease_ttl = 0.05
         token = self.h.login()
         plan = self.h.preview(token)
         status, data = self.h.execute(token, plan["plan_id"])
         self.assertEqual(status, 202, data)
-        op = self.h.wait_operation(token, data["operation_id"])
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            if executor.calls:
+                break
+            time.sleep(0.02)
+        self.assertTrue(executor.calls, "прогон не начался")
+        with self.h.service.store.tx() as conn:
+            conn.execute("UPDATE jobs SET lease_owner='other-worker', attempts=attempts+1,"
+                         " lease_until=? WHERE operation_id=?",
+                         (time.time() + 0.05, data["operation_id"]))
+        # Старый работник пишет результат, но аренды уже нет — запись обязана не пройти.
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            with self.h.service.store.tx() as conn:
+                rows = conn.execute("SELECT kind FROM reconcile WHERE operation_id=?",
+                                    (data["operation_id"],)).fetchall()
+            if rows:
+                break
+            time.sleep(0.02)
+        self.assertIn("execution", [r["kind"] for r in rows],
+                      "потеря аренды должна уйти в сверку, а не в тишину")
+        # Задание забирает новый владелец: исход прогона неизвестен, повтор запрещён.
+        self.h.service.recover()
+        op = self.h.wait_operation(token, data["operation_id"], timeout=10)
+        self.assertEqual(op["execution_status"], "failed")
+        self.assertEqual(op["error_code"], "EXECUTION_UNKNOWN")
+        self.assertEqual(op["budget_status"], "unknown")
+        self.assertEqual(executor.calls, 1, "повторного платного прогона быть не должно")
         self.assertEqual(op["execution_status"], "failed")
         self.assertEqual(op["error_code"], "EXECUTION_UNKNOWN")
         self.assertEqual(op["budget_status"], "unknown")
@@ -453,6 +517,132 @@ class R10Contract(Base):
         self.assertEqual(status, 202, data)
         op = self.h.wait_operation(token, data["operation_id"])
         self.assertEqual(op["delivery_status"], "not_started")
+
+
+
+
+# --- R11–R13: готовность, run_id, режим базы, evidence, доставка -------------
+
+class ToggleExecutor(core.Executor):
+    """Исполнитель, у которого готовность и колбэк старта управляются тестом."""
+
+    def __init__(self):
+        self.calls: list[str] = []
+        self.ready = True
+        self.run_id = "run-from-api"
+
+    def probe(self) -> bool:
+        return self.ready
+
+    def run(self, request, on_started=None):
+        self.calls.append(request.operation_id)
+        if on_started is not None:
+            on_started(self.run_id)
+        usage = {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10,
+                 "cache_read_tokens": 0, "cache_write_tokens": 0}
+        return core.ExecResult(text="ответ", tokens=7, model="test-model", usage=usage)
+
+
+class R11ReadyGate(Base):
+    def live(self, executor, delivery=None, budget=None):
+        h = Harness(registry=self.h.registry_raw, demo=False, executor=executor,
+                    delivery=delivery or test_m1.RecordingDelivery("sent"),
+                    budget=budget or OrderedBudget())
+        self.addCleanup(h.close)
+        return h
+
+    def test_r11_execute_not_ready_spends_nothing(self):
+        executor = ToggleExecutor()
+        executor.ready = False
+        budget = OrderedBudget()
+        h = self.live(executor, budget=budget)
+        token = h.login()
+        plan = h.preview(token)
+        status, data = h.execute(token, plan["plan_id"])
+        # В live без подтверждённой готовности приём платного действия закрыт.
+        self.assertEqual(status, 503, data)
+        self.assertEqual(budget.reserves, 0, "резерв не должен запрашиваться")
+        self.assertEqual(executor.calls, [], "прогон агента не должен начинаться")
+
+    def test_r11_repeat_of_known_operation_reads_while_not_ready(self):
+        executor = ToggleExecutor()
+        budget = OrderedBudget()
+        h = self.live(executor, budget=budget)
+        token = h.login()
+        plan = h.preview(token)
+        status, data = h.execute(token, plan["plan_id"], key="k-repeat-0000000001")
+        self.assertEqual(status, 202, data)
+        op_id = data["operation_id"]
+        h.wait_operation(token, op_id)
+        executor.ready = False           # зависимость упала после приёма
+        status, again = h.execute(token, plan["plan_id"], key="k-repeat-0000000001")
+        self.assertIn(status, (200, 202), again)      # повтор читается, не платит
+        self.assertEqual(again["operation_id"], op_id)
+        self.assertEqual(again["execution_status"], "succeeded")
+        self.assertEqual(len(executor.calls), 1, "повтор не должен запускать агента")
+        self.assertEqual(budget.reserves, 1, "повтор не должен брать вторую бронь")
+
+    def test_r11_run_id_saved_right_after_accept(self):
+        executor = ToggleExecutor()
+        h = self.live(executor)
+        token = h.login()
+        plan = h.preview(token)
+        status, data = h.execute(token, plan["plan_id"])
+        self.assertEqual(status, 202, data)
+        h.wait_operation(token, data["operation_id"])
+        row = h.store.one("SELECT run_id FROM operations WHERE operation_id=?",
+                          (data["operation_id"],))
+        self.assertEqual(row["run_id"], executor.run_id)
+
+    def test_r12_one_db_one_mode(self):
+        store = core.Store(os.path.join(self.h.tmp, "mode.sqlite3"))
+        store.bind_mode("live")
+        store.close()
+        other = core.Store(os.path.join(self.h.tmp, "mode.sqlite3"))
+        self.addCleanup(other.close)
+        with self.assertRaises(SystemExit):
+            other.bind_mode("demo")      # demo в живой базе не поднимается
+        other.bind_mode("live")          # своя метка по-прежнему принимается
+
+    def test_r13_cleanup_keeps_unknown_evidence(self):
+        h = self.live(ToggleExecutor())
+        token = h.login()
+        plan = h.preview(token)
+        status, data = h.execute(token, plan["plan_id"])
+        self.assertEqual(status, 202, data)
+        op_id = data["operation_id"]
+        h.wait_operation(token, op_id)
+        with h.store.tx() as conn:
+            conn.execute("UPDATE operations SET budget_status='unknown', updated_at=1"
+                         " WHERE operation_id=?", (op_id,))
+            conn.execute("INSERT INTO reconcile(operation_id, kind, detail, created_at)"
+                         " VALUES(?, 'usage', 'нет данных', 1)", (op_id,))
+        h.service.cleanup()
+        left = h.store.one("SELECT 1 FROM operations WHERE operation_id=?", (op_id,))
+        self.assertIsNotNone(left, "нельзя удалять evidence до закрытия сверки")
+        with h.store.tx() as conn:
+            conn.execute("UPDATE reconcile SET resolved_at=2 WHERE operation_id=?", (op_id,))
+            conn.execute("UPDATE operations SET budget_status='settled' WHERE operation_id=?",
+                         (op_id,))
+        h.service.cleanup()
+        self.assertIsNone(h.store.one("SELECT 1 FROM operations WHERE operation_id=?", (op_id,)))
+
+    def test_r12_delivery_unknown_keeps_prefs_pending(self):
+        delivery = test_m1.RecordingDelivery("unknown")
+        h = self.live(ToggleExecutor(), delivery=delivery)
+        token = h.login()
+        plan = h.preview(token)
+        status, data = h.execute(token, plan["plan_id"])
+        self.assertEqual(status, 202, data)
+        op = h.wait_operation(token, data["operation_id"])
+        self.assertEqual(op["delivery_status"], "unknown")
+        kinds = [r["kind"] for r in h.store.all("SELECT kind FROM reconcile WHERE operation_id=?",
+                                                (data["operation_id"],))]
+        self.assertIn("delivery", kinds)
+        # Настройки не подтверждаются без доставки: «применено» без отправки не ставится.
+        rows = h.store.all("SELECT applied_version FROM preferences"
+                           " WHERE application_status='applied'")
+        self.assertEqual([dict(r) for r in rows], [], "applied без доставки не ставится")
 
 
 if __name__ == "__main__":

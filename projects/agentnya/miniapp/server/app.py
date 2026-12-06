@@ -421,6 +421,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--executor-timeout", type=float, default=180.0)
     parser.add_argument("--budget-url", help="адрес панели Олимпа / SIDECAR_URL (рабочий режим)")
     parser.add_argument("--budget-token-env", default="SIDECAR_TOKEN")
+    parser.add_argument("--budget-mode", choices=("agent", "own"), default="agent",
+                        help="кто ведёт учёт хода: плагин budget-gate в агенте (agent, по умолчанию)"
+                             " или сам Mini App (own, только стенд без плагина)")
     parser.add_argument("--model", default="", help="модель агента: уходит и в прогон, и в расход")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8123)
@@ -432,9 +435,12 @@ def main(argv: list[str] | None = None) -> int:
 
     registry = core.Registry.load(args.registry, watch=True)
     store = core.Store(args.db)
+    # Одна база — один режим: демо и живые задания не смешиваются.
+    store.bind_mode("demo" if args.demo else "live")
     service = build_service(
         registry, store, demo=args.demo,
-        budget=None if args.demo else core.SidecarBudget(args.budget_url, args.budget_token_env)
+        budget=None if args.demo else core.SidecarBudget(
+            args.budget_url, args.budget_token_env, mode=args.budget_mode)
         if args.budget_url else None,
         executor=None if args.demo else core.HermesExecutor(
             args.executor_url, args.executor_token_env, model=args.model,
@@ -443,6 +449,9 @@ def main(argv: list[str] | None = None) -> int:
         # Доставку делает канал самого агента: Mini App не собирает токены ботов.
         delivery=None if args.demo else core.AgentChannelDelivery(),
         workers=args.workers, rate_limit=args.rate_limit,
+        # Без этого ключи CLI молча не влияли: очередь и таймаут остановки брались по умолчанию.
+        queue_max=args.queue_max, stop_timeout=args.stop_timeout,
+        model=args.model,
     )
     try:
         serve(service, args.host, args.port)

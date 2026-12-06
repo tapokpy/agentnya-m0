@@ -113,13 +113,15 @@ python3 server/app.py --registry ./server/registry.example.json --db ./app.sqlit
 `GET /health` отдаёт `status`, `mode`, `ready` и `checks` по зависимостям: `demo` — это
 `mode=demo`, а `ready=false` при живом процессе означает, что платный запуск закрыт.
 Фактическая схема подключения и откат — `docs/CONNECTION-TYPHON.md`.
+Проверенные на живом Тифоне факты (API, usage, владелец учёта, доставка, применение
+настроек) и протокол точной проверки — `docs/TYPHON-LIVE-MAP.md`.
 
 ## Испытания
 
 ```bash
 python3 tests/test_m1.py             # всё, обновляет отчёт и протокол
 python3 tests/test_m1.py B07 R02     # выборочно по подстроке
-python3 tests/test_r07_r10.py        # R07–R10: порядок, права, адаптеры, контракт
+python3 tests/test_r07_r10.py        # R07–R13: порядок, права, адаптеры, готовность, evidence
 ```
 
 Тесты поднимают настоящий HTTP-сервер на свободном порту и ходят в него по сети; каждый ответ
